@@ -16,51 +16,16 @@
 // @scry.entry.end
 
 import {
-  buildEpicTree,
+  TREE_STATUS_OPTIONS,
   computeCompletion,
+  filterEpicTree,
   type BeadIssue,
   type BeadSnapshot,
   type BeadTreeNode,
+  type TreeFilterState,
 } from '../../core/graph.js';
 
-export interface TreeFilterState {
-  search: string;
-  status: string;
-  priority: string;
-}
-
-function matchesDirectFilter(issue: BeadIssue, filters: TreeFilterState): boolean {
-  const query = filters.search.trim().toLowerCase();
-  if (query) {
-    const haystack = [issue.id, issue.title, issue.description || '', issue.assignee || '']
-      .join(' ')
-      .toLowerCase();
-    if (!haystack.includes(query)) return false;
-  }
-
-  if (filters.status !== 'all') {
-    const status = issue.status || 'open';
-    if (status !== filters.status) return false;
-  }
-
-  if (filters.priority !== 'all') {
-    const priority = String(issue.priority ?? 2);
-    if (priority !== filters.priority) return false;
-  }
-
-  return true;
-}
-
-function filterTreeNode(node: BeadTreeNode, filters: TreeFilterState): BeadTreeNode | null {
-  const filteredChildren = node.children
-    .map((child) => filterTreeNode(child, filters))
-    .filter((child): child is BeadTreeNode => child !== null);
-
-  if (matchesDirectFilter(node, filters) || filteredChildren.length > 0) {
-    return { ...node, children: filteredChildren };
-  }
-  return null;
-}
+export { TREE_STATUS_OPTIONS, type TreeFilterState };
 
 function renderNodeElement(
   node: BeadTreeNode,
@@ -161,9 +126,7 @@ export function renderEpicTreeView(
   onToggleCollapse: (id: string) => void
 ): void {
   container.replaceChildren();
-  const roots = buildEpicTree(snapshot.issues)
-    .roots.map((root) => filterTreeNode(root, filters))
-    .filter((root): root is BeadTreeNode => root !== null);
+  const roots = filterEpicTree(snapshot.issues, filters);
 
   if (roots.length === 0) {
     const empty = document.createElement('div');

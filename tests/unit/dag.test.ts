@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildDagLayout, getNeighborHighlight } from '../../src/core/dag.js';
+import {
+  buildDagLayout,
+  filterIssuesByDagScope,
+  getNeighborHighlight,
+  listDagScopeOptions,
+} from '../../src/core/dag.js';
 import type { BeadIssue } from '../../src/core/graph.js';
 
 const DAG_ISSUES: BeadIssue[] = [
@@ -38,4 +43,105 @@ test('getNeighborHighlight returns upstream blockers and downstream dependents',
   const hl = getNeighborHighlight('bv-b', layout.edges);
   assert.equal(hl.upstream.has('bv-a'), true);
   assert.equal(hl.downstream.has('bv-c'), true);
+});
+
+test('listDagScopeOptions lists epics and standalone connected dependency structures', () => {
+  const issues: BeadIssue[] = [
+    { id: 'bv-epic-1', title: 'Epic One', issue_type: 'epic', status: 'in_progress' },
+    {
+      id: 'bv-e1-task',
+      title: 'Epic Task',
+      issue_type: 'task',
+      status: 'open',
+      dependencies: [{ depends_on_id: 'bv-epic-1', type: 'parent-child' }],
+    },
+    { id: 'bv-stand-1', title: 'Standalone One', issue_type: 'task', status: 'open' },
+    {
+      id: 'bv-stand-2',
+      title: 'Standalone Two',
+      issue_type: 'task',
+      status: 'open',
+      dependencies: [{ depends_on_id: 'bv-stand-1', type: 'blocks' }],
+    },
+    { id: 'bv-orphan', title: 'Isolated Task', issue_type: 'task', status: 'open' },
+  ];
+
+  const options = listDagScopeOptions(issues);
+  assert.deepEqual(
+    options.map((o) => ({ id: o.id, kind: o.kind, count: o.count })),
+    [
+      { id: 'bv-epic-1', kind: 'epic', count: 2 },
+      { id: 'structure:bv-stand-1', kind: 'structure', count: 2 },
+    ]
+  );
+});
+
+test('filterIssuesByDagScope scopes to all, epic subtree, external links, and standalone structure', () => {
+  const issues: BeadIssue[] = [
+    { id: 'bv-meta', title: 'Meta', issue_type: 'epic', status: 'in_progress' },
+    {
+      id: 'bv-sub-a',
+      title: 'Sub A',
+      issue_type: 'epic',
+      status: 'in_progress',
+      dependencies: [{ depends_on_id: 'bv-meta', type: 'parent-child' }],
+    },
+    {
+      id: 'bv-sub-b',
+      title: 'Sub B',
+      issue_type: 'epic',
+      status: 'open',
+      dependencies: [{ depends_on_id: 'bv-meta', type: 'parent-child' }],
+    },
+    {
+      id: 'bv-a1',
+      title: 'Task A1',
+      issue_type: 'task',
+      status: 'in_progress',
+      dependencies: [{ depends_on_id: 'bv-sub-a', type: 'parent-child' }],
+    },
+    {
+      id: 'bv-b1',
+      title: 'Task B1',
+      issue_type: 'task',
+      status: 'open',
+      dependencies: [
+        { depends_on_id: 'bv-sub-b', type: 'parent-child' },
+        { depends_on_id: 'bv-a1', type: 'blocks' },
+      ],
+    },
+    { id: 'bv-s1', title: 'Stand 1', issue_type: 'task', status: 'open' },
+    {
+      id: 'bv-s2',
+      title: 'Stand 2',
+      issue_type: 'task',
+      status: 'open',
+      dependencies: [{ depends_on_id: 'bv-s1', type: 'relates-to' }],
+    },
+  ];
+
+  assert.equal(filterIssuesByDagScope(issues, 'all').length, issues.length);
+
+  const subBOnly = filterIssuesByDagScope(issues, 'bv-sub-b', false);
+  assert.deepEqual(
+    subBOnly.map((i) => i.id),
+    ['bv-sub-b', 'bv-b1']
+  );
+
+  const subBWithExternal = filterIssuesByDagScope(
+    issues,
+    'bv-sub-b',
+    true,
+    new Set(['blocks', 'parent-child'])
+  );
+  assert.deepEqual(
+    subBWithExternal.map((i) => i.id),
+    ['bv-sub-b', 'bv-a1', 'bv-b1']
+  );
+
+  const structureOnly = filterIssuesByDagScope(issues, 'structure:bv-s1', false);
+  assert.deepEqual(
+    structureOnly.map((i) => i.id),
+    ['bv-s1', 'bv-s2']
+  );
 });

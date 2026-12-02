@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildWorkflowLanes, groupLaneItems } from '../../src/core/lanes.js';
+import {
+  LANE_KEYS,
+  buildWorkflowLanes,
+  filterWorkflowLanes,
+  groupLaneItems,
+  listBoardAssignees,
+} from '../../src/core/lanes.js';
 import type { BeadBlockedEntry, BeadIssue } from '../../src/core/graph.js';
 
 const LANE_ISSUES: BeadIssue[] = [
@@ -55,4 +61,98 @@ test('groupLaneItems falls back to parent-child dependency when parent is omitte
     'epic'
   );
   assert.equal(groups.get('bv-sub-gates')?.length, 1);
+});
+
+test('filterWorkflowLanes filters by search, epic, priority, and assignee', () => {
+  const issues: BeadIssue[] = [
+    { id: 'bv-epic-1', title: 'Epic 1', issue_type: 'epic', status: 'in_progress', priority: 0, assignee: 'agent-alpha' },
+    {
+      id: 'bv-sub-1',
+      title: 'Sub 1',
+      issue_type: 'epic',
+      status: 'open',
+      priority: 1,
+      assignee: 'agent-beta',
+      dependencies: [{ depends_on_id: 'bv-epic-1', type: 'parent-child' }],
+    },
+    {
+      id: 'bv-t1',
+      title: 'Inspector UI',
+      issue_type: 'task',
+      status: 'open',
+      priority: 1,
+      assignee: 'agent-beta',
+      dependencies: [{ depends_on_id: 'bv-sub-1', type: 'parent-child' }],
+    },
+    {
+      id: 'bv-t2',
+      title: 'Unassigned Work',
+      issue_type: 'task',
+      status: 'open',
+      priority: 2,
+    },
+  ];
+
+  const baseFilters = {
+    search: '',
+    epic: 'all',
+    priority: 'all',
+    assignee: 'all',
+    visibleLanes: new Set(LANE_KEYS),
+  };
+
+  const bySearch = filterWorkflowLanes(issues, [], { ...baseFilters, search: 'inspector' });
+  assert.deepEqual(bySearch.ready.map((i) => i.id), ['bv-t1']);
+
+  const byEpic = filterWorkflowLanes(issues, [], { ...baseFilters, epic: 'bv-epic-1' });
+  assert.deepEqual(byEpic.ready.map((i) => i.id), ['bv-sub-1', 'bv-t1']);
+
+  const byPriority = filterWorkflowLanes(issues, [], { ...baseFilters, priority: '2' });
+  assert.deepEqual(byPriority.ready.map((i) => i.id), ['bv-t2']);
+
+  const byUnassigned = filterWorkflowLanes(issues, [], { ...baseFilters, assignee: 'unassigned' });
+  assert.deepEqual(byUnassigned.ready.map((i) => i.id), ['bv-t2']);
+
+  const byAssignee = filterWorkflowLanes(issues, [], { ...baseFilters, assignee: 'agent-beta' });
+  assert.deepEqual(byAssignee.ready.map((i) => i.id), ['bv-sub-1', 'bv-t1']);
+});
+
+test('filterWorkflowLanes classifies blocked status on full snapshot before filtering', () => {
+  const issues: BeadIssue[] = [
+    { id: 'bv-closed-blocker', title: 'Closed Blocker', status: 'closed', priority: 0 },
+    {
+      id: 'bv-ready-task',
+      title: 'Ready Task',
+      status: 'open',
+      priority: 2,
+      dependencies: [{ depends_on_id: 'bv-closed-blocker', type: 'blocks' }],
+    },
+  ];
+  const lanes = filterWorkflowLanes(issues, [], {
+    search: '',
+    epic: 'all',
+    priority: '2',
+    assignee: 'all',
+    visibleLanes: new Set(LANE_KEYS),
+  });
+  assert.deepEqual(lanes.ready.map((i) => i.id), ['bv-ready-task']);
+  assert.deepEqual(lanes.blocked, []);
+});
+
+test('listBoardAssignees returns sorted unique non-empty assignees', () => {
+  assert.deepEqual(listBoardAssignees(LANE_ISSUES), ['agent-alpha', 'agent-beta']);
+});
+
+test('filterWorkflowLanes returns empty lanes when epic filter does not match any issue', () => {
+  const lanes = filterWorkflowLanes(LANE_ISSUES, BLOCKED, {
+    search: '',
+    epic: 'bv-does-not-exist',
+    priority: 'all',
+    assignee: 'all',
+    visibleLanes: new Set(LANE_KEYS),
+  });
+  assert.deepEqual(lanes.ready, []);
+  assert.deepEqual(lanes.in_progress, []);
+  assert.deepEqual(lanes.blocked, []);
+  assert.deepEqual(lanes.closed, []);
 });

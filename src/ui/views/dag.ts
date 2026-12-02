@@ -15,12 +15,19 @@
 //   - "src/ui/views/dag.ts renderDagView"
 // @scry.entry.end
 
-import { buildDagLayout, getNeighborHighlight } from '../../core/dag.js';
+import {
+  buildDagLayout,
+  filterIssuesByDagScope,
+  getNeighborHighlight,
+  listDagScopeOptions,
+} from '../../core/dag.js';
 import type { BeadIssue, BeadSnapshot } from '../../core/graph.js';
 
 export interface DagViewState {
   visibleTypes: Set<string>;
   zoom: number;
+  scopeId: string;
+  includeExternal: boolean;
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -41,8 +48,68 @@ export function renderDagView(
 ): void {
   container.replaceChildren();
 
+  const scopeOptions = listDagScopeOptions(snapshot.issues);
+  if (state.scopeId !== 'all' && !scopeOptions.some((opt) => opt.id === state.scopeId)) {
+    state.scopeId = 'all';
+    state.includeExternal = false;
+  }
+
   const toolbar = document.createElement('div');
   toolbar.className = 'bv-subtoolbar';
+
+  const scopeGroup = document.createElement('div');
+  scopeGroup.className = 'bv-scope-group';
+
+  const scopeLabel = document.createElement('label');
+  scopeLabel.className = 'bv-select-label';
+  scopeLabel.textContent = 'Scope: ';
+
+  const scopeSelect = document.createElement('select');
+  scopeSelect.className = 'bv-select';
+  scopeSelect.setAttribute('data-testid', 'dag-scope-select');
+  scopeSelect.setAttribute('aria-label', 'DAG scope');
+
+  const allOpt = document.createElement('option');
+  allOpt.value = 'all';
+  allOpt.textContent = `All Issues (${snapshot.issues.length})`;
+  allOpt.selected = state.scopeId === 'all';
+  scopeSelect.appendChild(allOpt);
+
+  for (const opt of scopeOptions) {
+    const el = document.createElement('option');
+    el.value = opt.id;
+    el.textContent = opt.label;
+    el.selected = state.scopeId === opt.id;
+    scopeSelect.appendChild(el);
+  }
+
+  scopeSelect.addEventListener('change', () => {
+    state.scopeId = scopeSelect.value;
+    if (state.scopeId === 'all') {
+      state.includeExternal = false;
+    }
+    onStateChange();
+  });
+
+  scopeLabel.appendChild(scopeSelect);
+  scopeGroup.appendChild(scopeLabel);
+
+  if (state.scopeId !== 'all') {
+    const extLabel = document.createElement('label');
+    extLabel.className = 'bv-checkbox-label';
+    const extCheck = document.createElement('input');
+    extCheck.type = 'checkbox';
+    extCheck.checked = state.includeExternal;
+    extCheck.setAttribute('data-testid', 'dag-include-external');
+    extCheck.addEventListener('change', () => {
+      state.includeExternal = extCheck.checked;
+      onStateChange();
+    });
+    const extText = document.createElement('span');
+    extText.textContent = 'External links';
+    extLabel.append(extCheck, extText);
+    scopeGroup.appendChild(extLabel);
+  }
 
   const filterGroup = document.createElement('div');
   filterGroup.className = 'bv-filter-group';
@@ -105,10 +172,16 @@ export function renderDagView(
   });
 
   zoomGroup.append(zoomOutBtn, zoomLabel, zoomInBtn, zoomResetBtn);
-  toolbar.append(filterGroup, zoomGroup);
+  toolbar.append(scopeGroup, filterGroup, zoomGroup);
   container.appendChild(toolbar);
 
-  const layout = buildDagLayout(snapshot.issues);
+  const scopedIssues = filterIssuesByDagScope(
+    snapshot.issues,
+    state.scopeId,
+    state.includeExternal,
+    state.visibleTypes
+  );
+  const layout = buildDagLayout(scopedIssues);
   if (layout.nodes.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'bv-empty-state';

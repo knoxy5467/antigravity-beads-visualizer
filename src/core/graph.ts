@@ -93,6 +93,23 @@ export interface CompletionStats {
   closed: number;
 }
 
+export const TREE_STATUS_OPTIONS = ['open', 'in_progress', 'blocked', 'closed'] as const;
+export type TreeStatus = (typeof TREE_STATUS_OPTIONS)[number];
+
+export interface TreeFilterState {
+  search: string;
+  statuses: Set<string>;
+  priority: string;
+}
+
+export interface ScopeOption {
+  id: string;
+  label: string;
+  depth: number;
+  count: number;
+  kind: 'epic' | 'structure';
+}
+
 /**
  * Build a nested tree of epics and child tasks from flat Beads issues.
  */
@@ -116,13 +133,23 @@ export function buildEpicTree(issues: BeadIssue[]): { roots: BeadTreeNode[]; edg
       edges.push({ from: issue.id, to: targetId, type: depType });
       if (depType === 'parent-child') {
         const parent = byId.get(targetId);
-        if (parent) {
+        if (parent && parent.id !== node.id) {
           parent.children.push(node);
           hasParent.add(issue.id);
         }
       } else if (depType === 'blocks' && !node.blockedBy.includes(targetId)) {
         node.blockedBy.push(targetId);
       }
+    }
+  }
+
+  for (const issue of issues) {
+    if (hasParent.has(issue.id) || !issue.parent || issue.parent === issue.id) continue;
+    const node = byId.get(issue.id);
+    const parent = byId.get(issue.parent);
+    if (node && parent) {
+      parent.children.push(node);
+      hasParent.add(issue.id);
     }
   }
 
@@ -134,7 +161,10 @@ export function buildEpicTree(issues: BeadIssue[]): { roots: BeadTreeNode[]; edg
     }
   }
 
+  const visited = new Set<string>();
   function assignDepth(node: BeadTreeNode, depth: number): void {
+    if (visited.has(node.id)) return;
+    visited.add(node.id);
     node.depth = depth;
     for (const child of node.children) {
       assignDepth(child, depth + 1);
@@ -150,11 +180,19 @@ export function buildEpicTree(issues: BeadIssue[]): { roots: BeadTreeNode[]; edg
 /**
  * Count total and closed nodes inside a tree branch.
  */
-export function computeCompletion(node: BeadTreeNode): CompletionStats {
+export function computeCompletion(
+  node: BeadTreeNode,
+  visited: Set<string> = new Set()
+): CompletionStats {
+  if (visited.has(node.id)) {
+    return { total: 0, closed: 0 };
+  }
+  const nextVisited = new Set(visited);
+  nextVisited.add(node.id);
   let total = 1;
   let closed = node.status === 'closed' ? 1 : 0;
   for (const child of node.children) {
-    const sub = computeCompletion(child);
+    const sub = computeCompletion(child, nextVisited);
     total += sub.total;
     closed += sub.closed;
   }
@@ -168,4 +206,139 @@ export function formatQuotePayload(issue: BeadIssue): string {
   const status = issue.status || 'open';
   const priority = issue.priority !== undefined ? `P${issue.priority}` : 'P2';
   return `[Bead ${issue.id}] (${priority} | ${status}) ${issue.title || ''}`.trim();
+}
+
+/**
+ * Return true when an issue matches the active Epic Tree filters.
+ */
+export function matchesTreeFilter(issue: BeadIssue, filters: TreeFilterState): boolean {
+  const query = filters.search.trim().toLowerCase();
+  if (query) {
+    const haystack = [issue.id, issue.title, issue.description || '', issue.assignee || '']
+      .join(' ')
+      .toLowerCase();
+    if (!haystack.includes(query)) return false;
+  }
+
+  if (filters.statuses.size === 0) {
+    return false;
+  }
+  const status = issue.status || 'open';
+  const allDefaultSelected = TREE_STATUS_OPTIONS.every((opt) => filters.statuses.has(opt));
+  if (!allDefaultSelected && !filters.statuses.has(status)) {
+    return false;
+  }
+
+  if (filters.priority !== 'all') {
+    const priority = String(issue.priority ?? 2);
+    if (priority !== filters.priority) return false;
+  }
+
+  return true;
+}
+
+function filterTreeBranch(
+  node: BeadTreeNode,
+  filters: TreeFilterState,
+  visited: Set<string> = new Set()
+): BeadTreeNode | null {
+  if (visited.has(node.id)) {
+    return null;
+  }
+  const nextVisited = new Set(visited);
+  nextVisited.add(node.id);
+  const filteredChildren = node.children
+    .map((child) => filterTreeBranch(child, filters, nextVisited))
+    .filter((child): child is BeadTreeNode => child !== null);
+
+  if (matchesTreeFilter(node, filters) || filteredChildren.length > 0) {
+    return { ...node, children: filteredChildren };
+  }
+  return null;
+}
+
+/**
+ * Filter the nested Epic Tree while keeping ancestors of matching descendants.
+ */
+export function filterEpicTree(issues: BeadIssue[], filters: TreeFilterState): BeadTreeNode[] {
+  return buildEpicTree(issues)
+    .roots.map((root) => filterTreeBranch(root, filters))
+    .filter((root): root is BeadTreeNode => root !== null);
+}
+
+/**
+ * Collect an issue and all recursive child IDs in its hierarchy subtree.
+ */
+export function collectSubtreeIssueIds(issues: BeadIssue[], rootId: string): Set<string> {
+  const knownIds = new Set(issues.map((issue) => issue.id));
+  if (!knownIds.has(rootId)) return new Set();
+
+  const childrenByParent = new Map<string, string[]>();
+  const addChild = (parentId: string, childId: string): void => {
+    if (!knownIds.has(parentId) || parentId === childId) return;
+    const list = childrenByParent.get(parentId) || [];
+    if (!list.includes(childId)) {
+      list.push(childId);
+      childrenByParent.set(parentId, list);
+    }
+  };
+
+  for (const issue of issues) {
+    let hasParentEdge = false;
+    for (const dep of issue.dependencies || []) {
+      const targetId = dep.depends_on_id || dep.target || '';
+      if ((dep.type || 'blocks') === 'parent-child' && targetId) {
+        addChild(targetId, issue.id);
+        hasParentEdge = true;
+      }
+    }
+    if (!hasParentEdge && issue.parent) {
+      addChild(issue.parent, issue.id);
+    }
+  }
+
+  const visited = new Set<string>();
+  const queue: string[] = [rootId];
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (!current || visited.has(current)) continue;
+    visited.add(current);
+    for (const childId of childrenByParent.get(current) || []) {
+      if (!visited.has(childId)) queue.push(childId);
+    }
+  }
+  return visited;
+}
+
+/**
+ * List epics and parent structures in pre-order for scope selectors.
+ */
+export function listHierarchyScopeOptions(issues: BeadIssue[]): ScopeOption[] {
+  const { roots } = buildEpicTree(issues);
+  const options: ScopeOption[] = [];
+  const visited = new Set<string>();
+
+  function visit(node: BeadTreeNode): void {
+    if (visited.has(node.id)) return;
+    visited.add(node.id);
+    if (node.issue_type === 'epic' || node.children.length > 0) {
+      const count = computeCompletion(node).total;
+      const prefix = node.depth > 0 ? `${'  '.repeat(node.depth)}|- ` : '';
+      options.push({
+        id: node.id,
+        label: `${prefix}${node.id}: ${node.title} (${count})`,
+        depth: node.depth,
+        count,
+        kind: 'epic',
+      });
+    }
+    for (const child of node.children) {
+      visit(child);
+    }
+  }
+
+  for (const root of roots) {
+    visit(root);
+  }
+  return options;
 }

@@ -34,13 +34,24 @@
     <section class="bv-main-panel">
       <div id="tree-toolbar" class="bv-subtoolbar">
         <input id="search-input" class="bv-input" type="search" placeholder="Search id, title, or assignee..." data-testid="bv-search-input" />
-        <select id="status-filter" class="bv-select" data-testid="bv-status-filter" aria-label="Status filter">
-          <option value="all">All Statuses</option>
-          <option value="open">Open</option>
-          <option value="in_progress">In Progress</option>
-          <option value="blocked">Blocked</option>
-          <option value="closed">Closed</option>
-        </select>
+        <div id="status-filter" class="bv-filter-group bv-status-group" role="group" aria-label="Status filter" data-testid="bv-status-filter">
+          <label class="bv-checkbox-label">
+            <input type="checkbox" value="open" checked data-testid="tree-status-open" />
+            <span>Open</span>
+          </label>
+          <label class="bv-checkbox-label">
+            <input type="checkbox" value="in_progress" checked data-testid="tree-status-in_progress" />
+            <span>In Progress</span>
+          </label>
+          <label class="bv-checkbox-label">
+            <input type="checkbox" value="blocked" checked data-testid="tree-status-blocked" />
+            <span>Blocked</span>
+          </label>
+          <label class="bv-checkbox-label">
+            <input type="checkbox" value="closed" checked data-testid="tree-status-closed" />
+            <span>Closed</span>
+          </label>
+        </div>
         <select id="priority-filter" class="bv-select" data-testid="bv-priority-filter" aria-label="Priority filter">
           <option value="all">All Priorities</option>
           <option value="0">P0</option>

@@ -28,6 +28,27 @@ test.describe('Beads Visualizer 4-Tab Prototype', () => {
     await expect(page.getByTestId('tree-node-bv-task-ready-polish')).toBeHidden();
     await page.getByTestId('bv-search-input').fill('');
 
+    await expect(page.getByTestId('tree-status-open')).toBeChecked();
+    await expect(page.getByTestId('tree-status-in_progress')).toBeChecked();
+    await expect(page.getByTestId('tree-status-blocked')).toBeChecked();
+    await expect(page.getByTestId('tree-status-closed')).toBeChecked();
+
+    await page.getByTestId('tree-status-closed').uncheck();
+    await page.getByTestId('tree-status-blocked').uncheck();
+    await expect(page.getByTestId('tree-node-bv-task-inspector')).toBeVisible();
+    await expect(page.getByTestId('tree-node-bv-task-ready-polish')).toBeVisible();
+    await expect(page.getByTestId('tree-node-bv-task-tree-ui')).toBeHidden();
+    await expect(page.getByTestId('tree-node-bv-gate-resolved-demo')).toBeHidden();
+
+    await page.getByTestId('tree-status-open').uncheck();
+    await page.getByTestId('tree-status-in_progress').uncheck();
+    await expect(page.locator('#view-tree .bv-empty-state')).toBeVisible();
+
+    await page.getByTestId('tree-status-open').check();
+    await page.getByTestId('tree-status-in_progress').check();
+    await page.getByTestId('tree-status-blocked').check();
+    await page.getByTestId('tree-status-closed').check();
+
     await leafNode.click();
     const inspector = page.getByTestId('bv-inspector');
     await expect(inspector).toContainText('bv-task-gate-check');
@@ -73,6 +94,24 @@ test.describe('Beads Visualizer 4-Tab Prototype', () => {
     await expect(page.getByTestId('bv-inspector')).toContainText('bv-task-gate-check');
     await expect(page.getByTestId('dag-node-bv-task-inspector')).toHaveClass(/is-neighbor/);
 
+    await expect(page.getByTestId('dag-scope-select')).toHaveValue('all');
+    await page.getByTestId('dag-scope-select').selectOption('bv-sub-tree');
+    await expect(page.getByTestId('dag-node-bv-sub-tree')).toBeVisible();
+    await expect(page.getByTestId('dag-node-bv-task-inspector')).toBeVisible();
+    await expect(page.getByTestId('dag-node-bv-sub-gates')).toHaveCount(0);
+    await expect(page.getByTestId('dag-node-bv-task-gate-check')).toHaveCount(0);
+
+    await page.getByTestId('dag-scope-select').selectOption('bv-sub-gates');
+    await expect(page.getByTestId('dag-node-bv-task-gate-check')).toBeVisible();
+    await expect(page.getByTestId('dag-node-bv-task-inspector')).toHaveCount(0);
+
+    await page.getByTestId('dag-include-external').check();
+    await expect(page.getByTestId('dag-node-bv-task-inspector')).toBeVisible();
+
+    await page.getByTestId('dag-scope-select').selectOption('all');
+    await expect(page.getByTestId('dag-node-bv-sub-tree')).toBeVisible();
+    await expect(page.getByTestId('dag-node-bv-sub-gates')).toBeVisible();
+
     await page.screenshot({ path: 'test-results/pr-media/synthetic-dag.png', fullPage: true });
   });
 
@@ -90,6 +129,37 @@ test.describe('Beads Visualizer 4-Tab Prototype', () => {
 
     await page.getByTestId('board-group-select').selectOption('epic');
     await expect(page.getByTestId('lane-blocked')).toContainText('bv-sub-gates');
+
+    await page.getByTestId('board-group-select').selectOption('all');
+    await page.getByTestId('board-search-input').fill('inspector');
+    await expect(page.getByTestId('board-card-bv-task-inspector')).toBeVisible();
+    await expect(page.getByTestId('board-card-bv-task-ready-polish')).toHaveCount(0);
+    await page.getByTestId('board-search-input').fill('');
+
+    await page.getByTestId('board-epic-filter').selectOption('bv-sub-gates');
+    await expect(page.getByTestId('board-card-bv-task-gate-check')).toBeVisible();
+    await expect(page.getByTestId('board-card-bv-gate-resolved-demo')).toBeVisible();
+    await expect(page.getByTestId('board-card-bv-task-ready-polish')).toHaveCount(0);
+    await page.getByTestId('board-epic-filter').selectOption('all');
+
+    await page.getByTestId('board-priority-filter').selectOption('0');
+    await expect(page.getByTestId('board-card-bv-task-gate-check')).toBeVisible();
+    await expect(page.getByTestId('board-card-bv-task-ready-polish')).toHaveCount(0);
+    await page.getByTestId('board-priority-filter').selectOption('all');
+
+    await page.getByTestId('board-assignee-filter').selectOption('agent-gamma');
+    await expect(page.getByTestId('board-card-bv-task-ready-polish')).toBeVisible();
+    await expect(page.getByTestId('board-card-bv-task-inspector')).toHaveCount(0);
+    await page.getByTestId('board-assignee-filter').selectOption('all');
+
+    await page.getByTestId('board-lane-closed').uncheck();
+    await page.getByTestId('board-lane-blocked').uncheck();
+    await expect(page.getByTestId('lane-ready')).toBeVisible();
+    await expect(page.getByTestId('lane-in_progress')).toBeVisible();
+    await expect(page.getByTestId('lane-closed')).toHaveCount(0);
+    await expect(page.getByTestId('lane-blocked')).toHaveCount(0);
+    await page.getByTestId('board-lane-closed').check();
+    await page.getByTestId('board-lane-blocked').check();
 
     await page.screenshot({ path: 'test-results/pr-media/synthetic-board.png', fullPage: true });
   });
