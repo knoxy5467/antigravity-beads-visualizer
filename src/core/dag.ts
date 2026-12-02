@@ -15,7 +15,13 @@
 //   - "src/core/dag.ts buildDagLayout"
 // @scry.entry.end
 
-import type { BeadEdge, BeadIssue } from './graph.js';
+import {
+  collectSubtreeIssueIds,
+  listHierarchyScopeOptions,
+  type BeadEdge,
+  type BeadIssue,
+  type ScopeOption,
+} from './graph.js';
 
 export interface DagNode {
   id: string;
@@ -131,4 +137,120 @@ export function getNeighborHighlight(selectedId: string, edges: BeadEdge[]): Nei
     if (edge.from === selectedId) downstream.add(edge.to);
   }
   return { upstream, downstream };
+}
+
+function findStandaloneComponents(issues: BeadIssue[], hierarchyOptions: ScopeOption[]): BeadIssue[][] {
+  const coveredIds = new Set<string>();
+  for (const opt of hierarchyOptions) {
+    if (opt.depth === 0) {
+      for (const id of collectSubtreeIssueIds(issues, opt.id)) {
+        coveredIds.add(id);
+      }
+    }
+  }
+
+  const uncovered = issues.filter((issue) => !coveredIds.has(issue.id));
+  const uncoveredById = new Map(uncovered.map((issue) => [issue.id, issue]));
+  const adj = new Map<string, Set<string>>();
+  for (const issue of uncovered) {
+    adj.set(issue.id, new Set());
+  }
+
+  for (const issue of uncovered) {
+    for (const dep of issue.dependencies || []) {
+      const target = dep.depends_on_id || dep.target || '';
+      if (!target || !uncoveredById.has(target) || target === issue.id) continue;
+      adj.get(issue.id)?.add(target);
+      adj.get(target)?.add(issue.id);
+    }
+  }
+
+  const visited = new Set<string>();
+  const components: BeadIssue[][] = [];
+  for (const issue of uncovered) {
+    if (visited.has(issue.id)) continue;
+    const queue = [issue.id];
+    const compIds = new Set<string>();
+    while (queue.length > 0) {
+      const current = queue.shift();
+      if (!current || visited.has(current)) continue;
+      visited.add(current);
+      compIds.add(current);
+      for (const next of adj.get(current) || []) {
+        if (!visited.has(next)) queue.push(next);
+      }
+    }
+    if (compIds.size >= 2) {
+      components.push(uncovered.filter((item) => compIds.has(item.id)));
+    }
+  }
+  return components;
+}
+
+/**
+ * List epics and standalone dependency structures for the DAG scope selector.
+ */
+export function listDagScopeOptions(issues: BeadIssue[]): ScopeOption[] {
+  const hierarchyOptions = listHierarchyScopeOptions(issues);
+  const components = findStandaloneComponents(issues, hierarchyOptions);
+  const structureOptions: ScopeOption[] = components.map((comp) => {
+    const first = comp[0];
+    return {
+      id: `structure:${first.id}`,
+      label: `Structure: ${first.id} - ${first.title} (${comp.length})`,
+      depth: 0,
+      count: comp.length,
+      kind: 'structure',
+    };
+  });
+  return [...hierarchyOptions, ...structureOptions];
+}
+
+/**
+ * Filter issues to the selected epic subtree or standalone dependency structure.
+ */
+export function filterIssuesByDagScope(
+  issues: BeadIssue[],
+  scopeId: string,
+  includeExternal = false,
+  visibleTypes?: Set<string>
+): BeadIssue[] {
+  if (!scopeId || scopeId === 'all') {
+    return issues;
+  }
+
+  let coreIds: Set<string>;
+  if (scopeId.startsWith('structure:')) {
+    const rootId = scopeId.slice('structure:'.length);
+    const hierarchyOptions = listHierarchyScopeOptions(issues);
+    const components = findStandaloneComponents(issues, hierarchyOptions);
+    const match = components.find((comp) => comp[0]?.id === rootId);
+    coreIds = match ? new Set(match.map((item) => item.id)) : new Set();
+  } else {
+    coreIds = collectSubtreeIssueIds(issues, scopeId);
+  }
+
+  if (coreIds.size === 0) {
+    return issues;
+  }
+
+  const includedIds = new Set(coreIds);
+  if (includeExternal) {
+    for (const issue of issues) {
+      for (const dep of issue.dependencies || []) {
+        const target = dep.depends_on_id || dep.target || '';
+        const depType = dep.type || 'blocks';
+        if (!target || depType === 'parent-child') continue;
+        if (visibleTypes && !visibleTypes.has(depType)) continue;
+        if (coreIds.has(issue.id)) {
+          includedIds.add(target);
+        }
+        if (coreIds.has(target)) {
+          includedIds.add(issue.id);
+        }
+      }
+    }
+  }
+
+  return issues.filter((issue) => includedIds.has(issue.id));
 }

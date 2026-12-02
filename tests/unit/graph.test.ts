@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildEpicTree, computeCompletion, formatQuotePayload, type BeadIssue } from '../../src/core/graph.js';
+import {
+  TREE_STATUS_OPTIONS,
+  buildEpicTree,
+  collectSubtreeIssueIds,
+  computeCompletion,
+  filterEpicTree,
+  formatQuotePayload,
+  listHierarchyScopeOptions,
+  type BeadIssue,
+} from '../../src/core/graph.js';
 
 const SAMPLE_ISSUES: BeadIssue[] = [
   {
@@ -68,4 +77,90 @@ test('buildEpicTree merges and deduplicates blocked_by and blocks edges', () => 
     },
   ]);
   assert.deepEqual(roots[0].blockedBy, ['bv-b1', 'bv-b2']);
+});
+
+test('filterEpicTree shows open and in_progress together while excluding closed leaves', () => {
+  const issues: BeadIssue[] = [
+    ...SAMPLE_ISSUES,
+    {
+      id: 'bv-task-open',
+      title: 'Open Task',
+      issue_type: 'task',
+      status: 'open',
+      priority: 1,
+      dependencies: [{ depends_on_id: 'bv-sub-1', type: 'parent-child' }],
+    },
+    {
+      id: 'bv-task-active',
+      title: 'Active Task',
+      issue_type: 'task',
+      status: 'in_progress',
+      priority: 1,
+      dependencies: [{ depends_on_id: 'bv-sub-1', type: 'parent-child' }],
+    },
+  ];
+  assert.deepEqual(TREE_STATUS_OPTIONS, ['open', 'in_progress', 'blocked', 'closed']);
+  const roots = filterEpicTree(issues, {
+    search: '',
+    statuses: new Set(['open', 'in_progress']),
+    priority: 'all',
+  });
+  assert.equal(roots.length, 1);
+  const subChildren = roots[0].children[0].children.map((c) => c.id);
+  assert.deepEqual(subChildren, ['bv-task-open', 'bv-task-active']);
+});
+
+test('filterEpicTree keeps non-matching parent when descendant matches selected status', () => {
+  const issues: BeadIssue[] = [
+    { id: 'bv-closed-epic', title: 'Closed Epic', issue_type: 'epic', status: 'closed', priority: 1 },
+    {
+      id: 'bv-open-child',
+      title: 'Open Child',
+      issue_type: 'task',
+      status: 'open',
+      priority: 1,
+      dependencies: [{ depends_on_id: 'bv-closed-epic', type: 'parent-child' }],
+    },
+  ];
+  const roots = filterEpicTree(issues, {
+    search: '',
+    statuses: new Set(['open']),
+    priority: 'all',
+  });
+  assert.equal(roots.length, 1);
+  assert.equal(roots[0].id, 'bv-closed-epic');
+  assert.deepEqual(roots[0].children.map((c) => c.id), ['bv-open-child']);
+});
+
+test('filterEpicTree returns empty list when statuses set is empty', () => {
+  const roots = filterEpicTree(SAMPLE_ISSUES, {
+    search: '',
+    statuses: new Set(),
+    priority: 'all',
+  });
+  assert.deepEqual(roots, []);
+});
+
+test('listHierarchyScopeOptions returns pre-order epics with depth and subtree count', () => {
+  const options = listHierarchyScopeOptions(SAMPLE_ISSUES);
+  assert.equal(options.length, 2);
+  assert.deepEqual(
+    options.map((o) => ({ id: o.id, depth: o.depth, count: o.count, kind: o.kind })),
+    [
+      { id: 'bv-meta-1', depth: 0, count: 3, kind: 'epic' },
+      { id: 'bv-sub-1', depth: 1, count: 2, kind: 'epic' },
+    ]
+  );
+});
+
+test('collectSubtreeIssueIds collects descendants via parent-child and parent field without cycling', () => {
+  const issues: BeadIssue[] = [
+    { id: 'bv-root', title: 'Root', issue_type: 'epic', dependencies: [{ depends_on_id: 'bv-leaf', type: 'parent-child' }] },
+    { id: 'bv-child', title: 'Child', issue_type: 'epic', dependencies: [{ depends_on_id: 'bv-root', type: 'parent-child' }] },
+    { id: 'bv-leaf', title: 'Leaf', issue_type: 'task', parent: 'bv-child' },
+    { id: 'bv-other', title: 'Other', issue_type: 'task' },
+  ];
+  const subtree = collectSubtreeIssueIds(issues, 'bv-root');
+  assert.deepEqual(Array.from(subtree).sort(), ['bv-child', 'bv-leaf', 'bv-root']);
+  assert.equal(collectSubtreeIssueIds(issues, 'bv-missing').size, 0);
 });

@@ -16,14 +16,14 @@
 // @scry.entry.end
 
 import type { BeadIssue, BeadSnapshot } from '../core/graph.js';
-import type { LaneGroupBy } from '../core/lanes.js';
+import { LANE_KEYS } from '../core/lanes.js';
 import type { ManagedAgentRuntime, SidecarStateSnapshot } from '../../sidecars/beads-gatekeeper/types.js';
 import { createHostBridge } from './host-bridge.js';
-import { renderBoardView } from './views/board.js';
+import { renderBoardView, type BoardViewState } from './views/board.js';
 import { renderDagView, type DagViewState } from './views/dag.js';
 import { renderGatesView } from './views/gates.js';
 import { renderInspector } from './views/inspector.js';
-import { renderEpicTreeView, type TreeFilterState } from './views/tree.js';
+import { TREE_STATUS_OPTIONS, renderEpicTreeView, type TreeFilterState } from './views/tree.js';
 
 type TabKey = 'tree' | 'dag' | 'board' | 'gates';
 
@@ -43,14 +43,25 @@ let lastLoadError: string | null = null;
 const collapsedIds = new Set<string>();
 const treeFilters: TreeFilterState = {
   search: '',
-  status: 'all',
+  statuses: new Set<string>(TREE_STATUS_OPTIONS),
   priority: 'all',
 };
 const dagState: DagViewState = {
   visibleTypes: new Set(['blocks', 'parent-child', 'discovered-from', 'relates-to']),
   zoom: 1,
+  scopeId: 'all',
+  includeExternal: false,
 };
-let boardGroupBy: LaneGroupBy = 'all';
+const boardState: BoardViewState = {
+  groupBy: 'all',
+  filters: {
+    search: '',
+    epic: 'all',
+    priority: 'all',
+    assignee: 'all',
+    visibleLanes: new Set(LANE_KEYS),
+  },
+};
 
 function setActionStatus(text: string): void {
   const statusEl = document.getElementById('action-status');
@@ -72,6 +83,10 @@ function resetWorkspaceViewState(): void {
   currentSnapshot = null;
   selectedIssue = null;
   lastLoadError = null;
+  dagState.scopeId = 'all';
+  dagState.includeExternal = false;
+  boardState.filters.epic = 'all';
+  boardState.filters.assignee = 'all';
 
   const tabKeys: TabKey[] = ['tree', 'dag', 'board', 'gates'];
   for (const key of tabKeys) {
@@ -200,11 +215,8 @@ function renderAllViews(): void {
       boardEl,
       currentSnapshot,
       selectedId,
-      boardGroupBy,
-      (nextGroup) => {
-        boardGroupBy = nextGroup;
-        renderAllViews();
-      },
+      boardState,
+      () => renderAllViews(),
       (issue) => void selectIssue(issue)
     );
   }
@@ -396,11 +408,16 @@ function bindEvents(): void {
     renderAllViews();
   });
 
-  const statusSelect = document.getElementById('status-filter') as HTMLSelectElement | null;
-  statusSelect?.addEventListener('change', () => {
-    treeFilters.status = statusSelect.value;
-    renderAllViews();
-  });
+  const statusCheckboxes = Array.from(
+    document.querySelectorAll<HTMLInputElement>('#status-filter input[type="checkbox"]')
+  );
+  for (const checkbox of statusCheckboxes) {
+    checkbox.addEventListener('change', () => {
+      if (checkbox.checked) treeFilters.statuses.add(checkbox.value);
+      else treeFilters.statuses.delete(checkbox.value);
+      renderAllViews();
+    });
+  }
 
   const prioritySelect = document.getElementById('priority-filter') as HTMLSelectElement | null;
   prioritySelect?.addEventListener('change', () => {
