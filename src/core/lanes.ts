@@ -134,7 +134,7 @@ export function filterWorkflowLanes(
       if (!haystack.includes(query)) return false;
     }
 
-    if (allowedEpicIds && allowedEpicIds.size > 0 && !allowedEpicIds.has(issue.id)) {
+    if (allowedEpicIds && !allowedEpicIds.has(issue.id)) {
       return false;
     }
 

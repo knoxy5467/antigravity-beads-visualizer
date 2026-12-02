@@ -142,3 +142,17 @@ test('filterWorkflowLanes classifies blocked status on full snapshot before filt
 test('listBoardAssignees returns sorted unique non-empty assignees', () => {
   assert.deepEqual(listBoardAssignees(LANE_ISSUES), ['agent-alpha', 'agent-beta']);
 });
+
+test('filterWorkflowLanes returns empty lanes when epic filter does not match any issue', () => {
+  const lanes = filterWorkflowLanes(LANE_ISSUES, BLOCKED, {
+    search: '',
+    epic: 'bv-does-not-exist',
+    priority: 'all',
+    assignee: 'all',
+    visibleLanes: new Set(LANE_KEYS),
+  });
+  assert.deepEqual(lanes.ready, []);
+  assert.deepEqual(lanes.in_progress, []);
+  assert.deepEqual(lanes.blocked, []);
+  assert.deepEqual(lanes.closed, []);
+});

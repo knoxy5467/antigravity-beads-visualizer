@@ -180,11 +180,19 @@ export function buildEpicTree(issues: BeadIssue[]): { roots: BeadTreeNode[]; edg
 /**
  * Count total and closed nodes inside a tree branch.
  */
-export function computeCompletion(node: BeadTreeNode): CompletionStats {
+export function computeCompletion(
+  node: BeadTreeNode,
+  visited: Set<string> = new Set()
+): CompletionStats {
+  if (visited.has(node.id)) {
+    return { total: 0, closed: 0 };
+  }
+  const nextVisited = new Set(visited);
+  nextVisited.add(node.id);
   let total = 1;
   let closed = node.status === 'closed' ? 1 : 0;
   for (const child of node.children) {
-    const sub = computeCompletion(child);
+    const sub = computeCompletion(child, nextVisited);
     total += sub.total;
     closed += sub.closed;
   }
@@ -229,9 +237,18 @@ export function matchesTreeFilter(issue: BeadIssue, filters: TreeFilterState): b
   return true;
 }
 
-function filterTreeBranch(node: BeadTreeNode, filters: TreeFilterState): BeadTreeNode | null {
+function filterTreeBranch(
+  node: BeadTreeNode,
+  filters: TreeFilterState,
+  visited: Set<string> = new Set()
+): BeadTreeNode | null {
+  if (visited.has(node.id)) {
+    return null;
+  }
+  const nextVisited = new Set(visited);
+  nextVisited.add(node.id);
   const filteredChildren = node.children
-    .map((child) => filterTreeBranch(child, filters))
+    .map((child) => filterTreeBranch(child, filters, nextVisited))
     .filter((child): child is BeadTreeNode => child !== null);
 
   if (matchesTreeFilter(node, filters) || filteredChildren.length > 0) {

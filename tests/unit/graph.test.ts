@@ -164,3 +164,43 @@ test('collectSubtreeIssueIds collects descendants via parent-child and parent fi
   assert.deepEqual(Array.from(subtree).sort(), ['bv-child', 'bv-leaf', 'bv-root']);
   assert.equal(collectSubtreeIssueIds(issues, 'bv-missing').size, 0);
 });
+
+test('computeCompletion and filterEpicTree terminate cleanly on cyclic parent-child graphs', () => {
+  const cyclicNodeA: BeadIssue = {
+    id: 'bv-cyc-a',
+    title: 'Cycle A',
+    issue_type: 'epic',
+    status: 'open',
+    dependencies: [{ depends_on_id: 'bv-cyc-b', type: 'parent-child' }],
+  };
+  const cyclicNodeB: BeadIssue = {
+    id: 'bv-cyc-b',
+    title: 'Cycle B',
+    issue_type: 'epic',
+    status: 'closed',
+    dependencies: [{ depends_on_id: 'bv-cyc-a', type: 'parent-child' }],
+  };
+  const treeNodeA = {
+    ...cyclicNodeA,
+    depth: 0,
+    children: [] as any[],
+    blockedBy: [],
+  };
+  const treeNodeB = {
+    ...cyclicNodeB,
+    depth: 1,
+    children: [treeNodeA],
+    blockedBy: [],
+  };
+  treeNodeA.children.push(treeNodeB);
+
+  const stats = computeCompletion(treeNodeA);
+  assert.deepEqual(stats, { total: 2, closed: 1 });
+
+  const filtered = filterEpicTree([cyclicNodeA, cyclicNodeB], {
+    search: '',
+    statuses: new Set(['open', 'closed']),
+    priority: 'all',
+  });
+  assert.deepEqual(filtered, []);
+});
