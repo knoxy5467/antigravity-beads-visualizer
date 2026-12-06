@@ -1,0 +1,22 @@
+{
+  "bead_id": "bv-gow",
+  "implementation": {
+    "file_hashes": {
+      "src/ui/app.ts": "15999ef626f2f8136eda1902785d71110fc5b6fc21308f3dcabb84e0d69f34a4",
+      "src/ui/host-bridge.ts": "73a8529b3a7c5c39fb255af19e3cf744a3ca68a8cd96cba629c8577a95706078",
+      "src/ui/views/quote-popover.ts": "c11496f23c2aacbad1d70cc627188334c76833520039658cbcce37414192958c"
+    },
+    "model_id": "opencode-go/deepseek-v4.1-flash",
+    "session_id": "ses_db520f019ffeXcLL8vxZF0E5s4",
+    "stop_reason": "end_turn",
+    "transport": "opencode-acp",
+    "tree_sha256": "cbcaca20bf60c2cdb64ec12d7446c4e6b234d60d299c8ff2ef2dd99795724f02"
+  },
+  "review": {
+    "reviewed_tree_sha256": "cbcaca20bf60c2cdb64ec12d7446c4e6b234d60d299c8ff2ef2dd99795724f02",
+    "reviewer_model": "flash_lite",
+    "subagent_conversation_id": "fcec210e-3cb2-462b-962c-9ddad1076bda",
+    "verdict": "PASS"
+  },
+  "schema_version": 1
+}

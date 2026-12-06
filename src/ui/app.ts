@@ -14,7 +14,7 @@
 //   - "How does app.ts coordinate tab views, live polling, and inspector actions?"
 //   - "src/ui/app.ts renderAllViews"
 // extras:
-//   code_hash: 1f4cb95e6fffd49d
+//   code_hash: b567608397f598c2
 // @scry.entry.end
 
 import { formatQuotePayload, type BeadIssue, type BeadSnapshot } from '../core/graph.js';
@@ -129,9 +129,7 @@ function resetWorkspaceViewState(): void {
   dagState.panY = 0;
   boardState.filters.epic = 'all';
   boardState.filters.assignee = 'all';
-  inlineQuotes = [];
-  renderInlineQuoteList();
-  void bridge.clearQuote();
+  clearPendingQuotes();
 
   const tabKeys: TabKey[] = ['tree', 'dag', 'board', 'workflows', 'gates'];
   for (const key of tabKeys) {
@@ -223,6 +221,15 @@ function renderInlineQuoteList(): void {
   });
 }
 
+/**
+ * Clear pending inline quote pills and the host model context.
+ */
+function clearPendingQuotes(): void {
+  inlineQuotes = [];
+  renderInlineQuoteList();
+  void bridge.clearQuote();
+}
+
 async function addInlineQuote(excerpt: string, label?: string, comment = ''): Promise<void> {
   inlineQuotes.push({
     id: `q-${nextQuoteSeq++}`,
@@ -268,6 +275,9 @@ function mergeIssueDetails(base: BeadIssue, hydrated: BeadIssue): BeadIssue {
 async function selectIssue(issue: BeadIssue): Promise<void> {
   const reqId = ++selectionRequestId;
   const targetWorkspace = selectedWorkspace;
+  if (selectedIssue?.id !== issue.id) {
+    clearPendingQuotes();
+  }
   selectedIssue = issue;
   const bodyEl = document.getElementById('inspector-body');
   if (!bodyEl || !currentSnapshot) return;
@@ -316,6 +326,9 @@ async function selectIssue(issue: BeadIssue): Promise<void> {
 }
 
 function switchTab(nextTab: TabKey): void {
+  if (nextTab !== activeTab) {
+    clearPendingQuotes();
+  }
   activeTab = nextTab;
   const tabKeys: TabKey[] = ['tree', 'dag', 'board', 'workflows', 'gates'];
   for (const key of tabKeys) {

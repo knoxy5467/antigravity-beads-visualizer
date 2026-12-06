@@ -873,4 +873,73 @@ test.describe('Beads Visualizer 4-Tab Prototype', () => {
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
     expect(overflow).toBe(false);
   });
+
+  test('clears stale pending quotes when switching tabs or selecting a different issue', async ({ page }) => {
+    await page.goto('/');
+    await page.getByTestId('auto-poll-toggle').uncheck();
+    await page.getByTestId('tree-node-bv-task-gate-check').click();
+
+    await page.evaluate(() => {
+      const container = document.getElementById('inspector-body');
+      if (!container) throw new Error('Missing inspector-body');
+      const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+      let targetNode: Text | null = null;
+      while (walker.nextNode()) {
+        const node = walker.currentNode as Text;
+        if (node.textContent && node.textContent.includes('Blocked until inspector panel')) {
+          targetNode = node;
+          break;
+        }
+      }
+      if (!targetNode) throw new Error('Target text node not found');
+      const range = document.createRange();
+      range.setStart(targetNode, 0);
+      range.setEnd(targetNode, targetNode.textContent!.length);
+      const sel = window.getSelection();
+      sel?.removeAllRanges();
+      sel?.addRange(range);
+      container.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+
+    await page.getByTestId('bv-popover-comment').click();
+    await page.getByTestId('bv-popover-question-input').fill('Initial note');
+    await page.getByTestId('bv-popover-add-comment').click();
+    await expect(page.getByTestId('bv-quote-bar')).toBeVisible();
+    await expect(page.getByTestId('bv-quote-list')).toContainText('Blocked until inspector panel');
+
+    // Switching tabs clears stale pending quotes.
+    await page.getByTestId('tab-dag').click();
+    await expect(page.getByTestId('bv-quote-bar')).toBeHidden();
+
+    // Return to tree, quote again, then select another issue: stale quote clears.
+    await page.getByTestId('tab-tree').click();
+    await page.getByTestId('tree-node-bv-task-gate-check').click();
+    await page.evaluate(() => {
+      const container = document.getElementById('inspector-body');
+      if (!container) throw new Error('Missing inspector-body');
+      const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+      let targetNode: Text | null = null;
+      while (walker.nextNode()) {
+        const node = walker.currentNode as Text;
+        if (node.textContent && node.textContent.includes('Wait for synthetic CI checks')) {
+          targetNode = node;
+          break;
+        }
+      }
+      if (!targetNode) throw new Error('Target text node not found');
+      const range = document.createRange();
+      range.setStart(targetNode, 0);
+      range.setEnd(targetNode, targetNode.textContent!.length);
+      const sel = window.getSelection();
+      sel?.removeAllRanges();
+      sel?.addRange(range);
+      container.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+    await page.getByTestId('bv-popover-quote').click();
+    await expect(page.getByTestId('bv-quote-bar')).toBeVisible();
+
+    await page.getByTestId('tree-node-bv-meta-demo').click();
+    await expect(page.getByTestId('bv-quote-bar')).toBeHidden();
+    await expect(page.getByTestId('bv-quote-list')).not.toContainText('Wait for synthetic CI checks');
+  });
 });
