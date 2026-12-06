@@ -220,6 +220,7 @@ test('createBeadsMcpServer keeps beads_open_visualizer as the only model-visible
     const byName = new Map(tools.tools.map((t) => [t.name, t]));
     for (const appToolName of [
       'beads_gate_monitor_status',
+      'beads_get_issue_details',
       'beads_resolve_gate',
       'beads_create_gate',
       'beads_gate_watch',
@@ -359,5 +360,29 @@ test('built plugin includes bundled sidecar daemon, bd-ctl CLI, and scoped sidec
   }
   for (const perm of manifest.agent_permissions) {
     assert.equal(perm.includes('*'), false, `Unexpected wildcard permission: ${perm}`);
+  }
+});
+
+test('createBeadsMcpServer exposes beads_get_issue_details returning full issue metadata', async () => {
+  const server = createBeadsMcpServer({
+    fixturePath: 'tests/fixtures/synthetic-beads.json',
+    testEnv: 'synthetic',
+  });
+  const client = new Client({ name: 'test-details-client', version: '1.0.0' });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+
+  try {
+    const res = await client.callTool({
+      name: 'beads_get_issue_details',
+      arguments: { id: 'bv-task-inspector' },
+    });
+    assert.equal(res.isError, undefined);
+    const structured = res.structuredContent as { issue?: { id?: string; acceptance_criteria?: string; notes?: string } };
+    assert.equal(structured.issue?.id, 'bv-task-inspector');
+    assert.ok((structured.issue?.acceptance_criteria ?? '').length > 0);
+    assert.ok((structured.issue?.notes ?? '').length > 0);
+  } finally {
+    await Promise.all([client.close(), server.close()]);
   }
 });

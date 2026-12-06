@@ -14,7 +14,7 @@
 //   - "How does app.ts coordinate tab views, live polling, and inspector actions?"
 //   - "src/ui/app.ts renderAllViews"
 // extras:
-//   code_hash: fa9d03b0e91148c9
+//   code_hash: 1f4cb95e6fffd49d
 // @scry.entry.end
 
 import { formatQuotePayload, type BeadIssue, type BeadSnapshot } from '../core/graph.js';
@@ -247,6 +247,24 @@ async function handleAgentMessage(issue: BeadIssue, target: 'current' | 'new'): 
   setActionStatus(result);
 }
 
+function hasHydratedValue(value: unknown): boolean {
+  if (value === null || value === undefined) return false;
+  if (typeof value === 'string') return value.trim().length > 0;
+  if (Array.isArray(value)) return value.length > 0;
+  return true;
+}
+
+function mergeIssueDetails(base: BeadIssue, hydrated: BeadIssue): BeadIssue {
+  const merged: BeadIssue = { ...base };
+  const record = merged as unknown as Record<string, unknown>;
+  for (const [key, value] of Object.entries(hydrated)) {
+    if (hasHydratedValue(value)) {
+      record[key] = value;
+    }
+  }
+  return merged;
+}
+
 async function selectIssue(issue: BeadIssue): Promise<void> {
   const reqId = ++selectionRequestId;
   const targetWorkspace = selectedWorkspace;
@@ -254,32 +272,47 @@ async function selectIssue(issue: BeadIssue): Promise<void> {
   const bodyEl = document.getElementById('inspector-body');
   if (!bodyEl || !currentSnapshot) return;
 
-  const renderWithComments = (comments: typeof issue.comments) => {
-    if (!currentSnapshot) return;
-    renderInspector(bodyEl, issue, comments || [], currentSnapshot, {
-      onSelectIssue: (targetIssue) => void selectIssue(targetIssue),
-      onQuoteIssue: (targetIssue) => void handleQuote(targetIssue),
-      onMessageAgent: (targetIssue, target) => void handleAgentMessage(targetIssue, target),
-      onCopyText: (text) => {
-        setActionStatus(`Spec path: ${text}`);
-      },
-    });
+  const callbacks = {
+    onSelectIssue: (targetIssue: BeadIssue) => void selectIssue(targetIssue),
+    onQuoteIssue: (targetIssue: BeadIssue) => void handleQuote(targetIssue),
+    onMessageAgent: (targetIssue: BeadIssue, target: 'current' | 'new') =>
+      void handleAgentMessage(targetIssue, target),
+    onCopyText: (text: string) => {
+      setActionStatus(`Spec path: ${text}`);
+    },
   };
 
-  renderWithComments(issue.comments || []);
+  renderInspector(bodyEl, issue, issue.comments || [], currentSnapshot, callbacks);
   renderAllViews();
 
-  try {
-    const fetched = await bridge.fetchIssueComments(issue.id, targetWorkspace || undefined);
-    if (reqId !== selectionRequestId || !currentSnapshot || selectedWorkspace !== targetWorkspace) {
-      return;
-    }
-    if (fetched.length > 0) {
-      renderWithComments(fetched);
-    }
-  } catch {
-    // Keep snapshot comments when detail fetch is unavailable.
+  const [detailsResult, commentsResult] = await Promise.allSettled([
+    bridge.fetchIssueDetails(issue.id, targetWorkspace || undefined),
+    bridge.fetchIssueComments(issue.id, targetWorkspace || undefined),
+  ]);
+
+  if (reqId !== selectionRequestId || selectedWorkspace !== targetWorkspace) {
+    return;
   }
+  const snapshot = currentSnapshot;
+  if (!snapshot || !selectedIssue || selectedIssue.id !== issue.id) {
+    return;
+  }
+
+  let hydratedIssue = issue;
+  if (detailsResult.status === 'fulfilled' && detailsResult.value) {
+    hydratedIssue = mergeIssueDetails(issue, detailsResult.value);
+  }
+
+  if (commentsResult.status === 'fulfilled' && commentsResult.value.length > 0) {
+    hydratedIssue = { ...hydratedIssue, comments: commentsResult.value };
+  }
+
+  selectedIssue = hydratedIssue;
+  const snapshotIndex = snapshot.issues.findIndex((item) => item.id === hydratedIssue.id);
+  if (snapshotIndex >= 0) {
+    snapshot.issues[snapshotIndex] = hydratedIssue;
+  }
+  renderInspector(bodyEl, hydratedIssue, hydratedIssue.comments || [], snapshot, callbacks);
 }
 
 function switchTab(nextTab: TabKey): void {

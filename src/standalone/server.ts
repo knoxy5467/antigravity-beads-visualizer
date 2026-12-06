@@ -14,7 +14,7 @@
 //   - "How does standalone server load synthetic fixtures vs live bd data?"
 //   - "src/standalone/server.ts loadBeadsSnapshot"
 // extras:
-//   code_hash: 804f64ac70d559e6
+//   code_hash: 71822785bd876090
 // @scry.entry.end
 
 import { execFile } from 'node:child_process';
@@ -380,6 +380,37 @@ export async function loadIssueComments(
   });
   const parsed = parseBdJsonOutput(stdout || '[]');
   return Array.isArray(parsed) ? (parsed as BeadComment[]) : [];
+}
+
+/**
+ * Load full read-only metadata for one issue from a synthetic fixture or live bd CLI.
+ */
+export async function loadIssueDetails(
+  id: string,
+  workspace?: string,
+  options: SnapshotOptions = {}
+): Promise<BeadIssue | null> {
+  if (!isValidBeadId(id)) {
+    throw new Error(`Invalid issue ID: ${id}`);
+  }
+  const fixturePath = options.fixturePath ?? process.env.BEADS_FIXTURE_PATH ?? '';
+  const testEnv = options.testEnv ?? process.env.BEADS_TEST_ENV ?? 'live';
+  if (testEnv === 'synthetic' || Boolean(fixturePath)) {
+    const snap = await loadBeadsSnapshot({ ...options, cwd: workspace ?? options.cwd });
+    return snap.issues.find((issue) => issue.id === id) ?? null;
+  }
+  const cwd = await resolveDefaultWorkspace({ ...options, cwd: workspace ?? options.cwd });
+  const bdExe = resolveBdExecutable();
+  const { stdout } = await execFileAsync(bdExe, ['show', id, '--json'], {
+    cwd,
+    ...BD_EXEC_OPTIONS,
+  });
+  const parsed = parseBdJsonOutput(stdout || '[]');
+  if (Array.isArray(parsed)) {
+    const first = parsed[0];
+    return first && typeof first === 'object' ? (first as BeadIssue) : null;
+  }
+  return parsed && typeof parsed === 'object' ? (parsed as BeadIssue) : null;
 }
 
 async function resolveDefaultWorkspace(options: SnapshotOptions = {}): Promise<string> {
@@ -839,6 +870,36 @@ export function createStandaloneServer(): http.Server {
         const workspaces = await listBeadsWorkspaces();
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ workspaces }));
+      } catch (err) {
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: formatBdCommandError(err) }));
+      }
+      return;
+    }
+
+    const detailsMatch = urlPath.match(/^\/api\/issues\/([^/]+)\/details$/);
+    if (detailsMatch && req.method === 'GET') {
+      let rawId = detailsMatch[1] ?? '';
+      try {
+        rawId = decodeURIComponent(rawId);
+      } catch {
+        rawId = '';
+      }
+      if (!isValidBeadId(rawId)) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Invalid or missing id parameter' }));
+        return;
+      }
+      try {
+        const workspace = await validateWorkspaceParam(reqUrl.searchParams.get('workspace'));
+        if (workspace === null) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Workspace is not in allowed Beads workspaces' }));
+          return;
+        }
+        const issue = await loadIssueDetails(rawId, workspace);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ issue }));
       } catch (err) {
         res.writeHead(500, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: formatBdCommandError(err) }));

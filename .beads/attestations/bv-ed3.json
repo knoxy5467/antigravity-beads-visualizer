@@ -1,0 +1,25 @@
+{
+  "bead_id": "bv-ed3",
+  "implementation": {
+    "file_hashes": {
+      "src/core/graph.ts": "73d4b4359c1b696f3a56d6222b3d94eb7060b8e9a3ba08ee85887223cb0bb79f",
+      "src/mcp/server.ts": "bf7ac7f83b4dee77f24a58c434d39ac08a759cf75bbaa34f106348cbdb3475a9",
+      "src/standalone/server.ts": "9902e6badfa0b347307e83fd42cdf0f2aae597f0a83041559c1a06dcd4849b79",
+      "src/ui/app.ts": "3f09be7df1ec418ce40b4cb185415e77337bdbbf5942382c28c21e7ebfcf85ac",
+      "src/ui/host-bridge.ts": "1718a90c37d5aa5db1644ad1ce0d9bd64bf559bb8597bb195397d9de2fb9a8ae",
+      "src/ui/views/inspector.ts": "6ed2e1c0e1af7b5e246211ebe4ac6aee3bbed4c4c917fc7cdbe557ef5be6d686"
+    },
+    "model_id": "opencode-go/deepseek-v4.1-flash",
+    "session_id": "ses_db533a188ffepfba3uj6B6GNGD",
+    "stop_reason": "end_turn",
+    "transport": "opencode-acp",
+    "tree_sha256": "fb166706070b8a08e0653987b6d5805b1edd763276e06576973b849e5ac6dcce"
+  },
+  "review": {
+    "reviewed_tree_sha256": "fb166706070b8a08e0653987b6d5805b1edd763276e06576973b849e5ac6dcce",
+    "reviewer_model": "flash_lite",
+    "subagent_conversation_id": "14cc35c7-7c51-4c6d-a720-fcee34cb5a2f",
+    "verdict": "PASS"
+  },
+  "schema_version": 1
+}

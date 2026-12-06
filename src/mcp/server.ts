@@ -14,7 +14,7 @@
 //   - "How does src/mcp/server.ts configure app-only visibility and Antigravity entrypoints?"
 //   - "src/mcp/server.ts createBeadsMcpServer"
 // extras:
-//   code_hash: c33565d4d7da5899
+//   code_hash: 14ea4256eebfecd7
 // @scry.entry.end
 
 import { existsSync } from 'node:fs';
@@ -30,6 +30,7 @@ import {
   listBeadsWorkspaces,
   loadBeadsSnapshot,
   loadIssueComments,
+  loadIssueDetails,
   loadSidecarStatus,
   runCreateGateAction,
   runGateWatchAction,
@@ -273,6 +274,42 @@ export function createBeadsMcpServer(options: McpServerOptions = {}): McpServer 
         };
       } catch (err) {
         return handleToolError('beads_get_issue_comments', err);
+      }
+    }
+  );
+
+  server.registerTool(
+    'beads_get_issue_details',
+    {
+      title: 'Get Bead Issue Details',
+      description: 'Return full read-only metadata for a single Bead issue ID.',
+      inputSchema: {
+        id: z.string().describe('Bead issue identifier.'),
+        workspace: z.string().optional().describe('Optional Beads workspace path.'),
+      },
+      _meta: {
+        ui: {
+          resourceUri: APP_RESOURCE_URI,
+          visibility: ['app'],
+        },
+      },
+    },
+    async (args) => {
+      try {
+        if (!isValidBeadId(args.id)) {
+          return errorResult('Invalid or missing id parameter.');
+        }
+        const validatedWorkspace = await validateWorkspaceParam(args.workspace ?? null, options);
+        if (validatedWorkspace === null) {
+          return errorResult('Workspace is not in allowed Beads workspaces.');
+        }
+        const issue = await loadIssueDetails(args.id, validatedWorkspace, options);
+        return {
+          content: [{ type: 'text' as const, text: JSON.stringify({ issue }) }],
+          structuredContent: { issue },
+        };
+      } catch (err) {
+        return handleToolError('beads_get_issue_details', err);
       }
     }
   );
