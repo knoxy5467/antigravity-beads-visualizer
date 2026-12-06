@@ -14,7 +14,7 @@
 //   - "What TypeScript interfaces define the Beads Gatekeeper sidecar state and commands?"
 //   - "sidecars/beads-gatekeeper/types.ts SidecarStateSnapshot"
 // extras:
-//   code_hash: 66e045a0e1deeb9b
+//   code_hash: e1e71364d5b5283b
 // @scry.entry.end
 
 export interface OptInWorkspaceConfig {
@@ -327,6 +327,17 @@ export interface AutonomousSidecarState {
 
 export type AutonomousControlAction = 'pause' | 'resume' | 'takeover' | 'dispute';
 
+export type GateCreateType = 'human' | 'timer' | 'gh:run' | 'gh:pr';
+
+export interface CreateGateParams {
+  gateType: GateCreateType;
+  blocksId: string;
+  title?: string;
+  reason?: string;
+  awaitId?: string;
+  timeout?: string;
+}
+
 export type SidecarCommand =
   | {
       type: 'resolve_gate';
@@ -364,5 +375,16 @@ export type SidecarCommand =
       workspacePath: string;
       action: 'check_now' | 'start' | 'stop';
       intervalMs?: number;
+      requestedAt: string;
+    }
+  | {
+      type: 'create_gate';
+      workspacePath: string;
+      gateType: GateCreateType;
+      blocksId: string;
+      title?: string;
+      reason?: string;
+      awaitId?: string;
+      timeout?: string;
       requestedAt: string;
     };

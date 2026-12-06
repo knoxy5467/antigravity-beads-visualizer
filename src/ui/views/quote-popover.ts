@@ -2,19 +2,19 @@
 // id: src.ui-quote-popover~94d00df9
 // kind: code
 // summary: >-
-//   Render a floating popover for highlighted text and UI elements to quote into chat or ask a side question.
-//   Also: ui, quote-popover, selection, highlight, side-question, chat-pill
+//   Render a highlight-only mini modal for quoting, commenting, or asking side questions in chat.
+//   Also: ui, quote-popover, selection, highlight, side-question, inline-comment
 // status: active
 // weight: 0.9
 // tags: ["topic:ui", "ui", "scope:src", "src", "quote-popover", "typescript"]
 // rationale: >-
-//   Lets users highlight text or click a UI element to attach a quote pill or ask a side question like in regular chat.
-// applies: quoting highlighted text, asking side questions, attaching element context
+//   Matches Antigravity Desktop highlight quoting with Quote, Comment, and Ask a side question actions.
+// applies: quoting highlighted text, adding inline comments, asking side questions
 // seeded_questions:
-//   - "How does SelectionQuotePopover attach quotes and send side questions?"
+//   - "How does SelectionQuotePopover show Quote, Comment, and Ask a side question on highlight?"
 //   - "src/ui/views/quote-popover.ts SelectionQuotePopover"
 // extras:
-//   code_hash: 60c8ea7f2c8ca1b5
+//   code_hash: 7c3e8be08151b96f
 // @scry.entry.end
 
 export interface SelectionQuotePopoverCallbacks {
@@ -29,12 +29,15 @@ export interface SelectionQuotePopoverCallbacks {
 }
 
 /**
- * Manage a floating popover that quotes highlighted text or UI elements into chat.
+ * Manage a highlight-only mini modal for quoting, commenting, or asking side questions.
  */
 export class SelectionQuotePopover {
   readonly #root: HTMLDivElement;
   readonly #askRow: HTMLDivElement;
   readonly #questionInput: HTMLInputElement;
+  readonly #addCommentBtn: HTMLButtonElement;
+  readonly #sendCurrentBtn: HTMLButtonElement;
+  readonly #sendNewBtn: HTMLButtonElement;
   readonly #callbacks: SelectionQuotePopoverCallbacks;
   #activeText = '';
   #activeLabel?: string;
@@ -57,23 +60,31 @@ export class SelectionQuotePopover {
     quoteBtn.addEventListener('click', () => {
       const text = this.#activeText;
       const label = this.#activeLabel;
-      this.close();
+      this.close(true);
       if (text) {
         void this.#callbacks.onQuote(text, label);
       }
     });
 
+    const commentBtn = document.createElement('button');
+    commentBtn.type = 'button';
+    commentBtn.className = 'bv-btn bv-btn-sm';
+    commentBtn.textContent = 'Comment';
+    commentBtn.setAttribute('data-testid', 'bv-popover-comment');
+    commentBtn.addEventListener('click', () => {
+      this.openInputRow('comment');
+    });
+
     const askBtn = document.createElement('button');
     askBtn.type = 'button';
     askBtn.className = 'bv-btn bv-btn-sm';
-    askBtn.textContent = 'Ask';
+    askBtn.textContent = 'Ask a side question';
     askBtn.setAttribute('data-testid', 'bv-popover-ask');
     askBtn.addEventListener('click', () => {
-      this.#askRow.classList.remove('is-hidden');
-      this.#questionInput.focus();
+      this.openInputRow('ask');
     });
 
-    actionRow.append(quoteBtn, askBtn);
+    actionRow.append(quoteBtn, commentBtn, askBtn);
 
     this.#askRow = document.createElement('div');
     this.#askRow.className = 'bv-popover-ask-row is-hidden';
@@ -86,35 +97,39 @@ export class SelectionQuotePopover {
     this.#questionInput.addEventListener('keydown', (event) => {
       if (event.key === 'Enter') {
         event.preventDefault();
-        this.submitQuestion('new');
+        if (!this.#addCommentBtn.classList.contains('is-hidden')) {
+          this.submitInlineComment();
+        } else {
+          this.submitQuestion('new');
+        }
       }
     });
 
     const sendRow = document.createElement('div');
     sendRow.className = 'bv-popover-send-row';
 
-    const addCommentBtn = document.createElement('button');
-    addCommentBtn.type = 'button';
-    addCommentBtn.className = 'bv-btn bv-btn-sm bv-btn-primary';
-    addCommentBtn.textContent = 'Add Comment';
-    addCommentBtn.setAttribute('data-testid', 'bv-popover-add-comment');
-    addCommentBtn.addEventListener('click', () => this.submitInlineComment());
+    this.#addCommentBtn = document.createElement('button');
+    this.#addCommentBtn.type = 'button';
+    this.#addCommentBtn.className = 'bv-btn bv-btn-sm bv-btn-primary';
+    this.#addCommentBtn.textContent = 'Add Comment';
+    this.#addCommentBtn.setAttribute('data-testid', 'bv-popover-add-comment');
+    this.#addCommentBtn.addEventListener('click', () => this.submitInlineComment());
 
-    const sendCurrentBtn = document.createElement('button');
-    sendCurrentBtn.type = 'button';
-    sendCurrentBtn.className = 'bv-btn bv-btn-sm';
-    sendCurrentBtn.textContent = 'In Chat';
-    sendCurrentBtn.setAttribute('data-testid', 'bv-popover-send-current');
-    sendCurrentBtn.addEventListener('click', () => this.submitQuestion('current'));
+    this.#sendCurrentBtn = document.createElement('button');
+    this.#sendCurrentBtn.type = 'button';
+    this.#sendCurrentBtn.className = 'bv-btn bv-btn-sm';
+    this.#sendCurrentBtn.textContent = 'In Chat';
+    this.#sendCurrentBtn.setAttribute('data-testid', 'bv-popover-send-current');
+    this.#sendCurrentBtn.addEventListener('click', () => this.submitQuestion('current'));
 
-    const sendNewBtn = document.createElement('button');
-    sendNewBtn.type = 'button';
-    sendNewBtn.className = 'bv-btn bv-btn-sm';
-    sendNewBtn.textContent = 'Side Chat';
-    sendNewBtn.setAttribute('data-testid', 'bv-popover-send-new');
-    sendNewBtn.addEventListener('click', () => this.submitQuestion('new'));
+    this.#sendNewBtn = document.createElement('button');
+    this.#sendNewBtn.type = 'button';
+    this.#sendNewBtn.className = 'bv-btn bv-btn-sm bv-btn-primary';
+    this.#sendNewBtn.textContent = 'Side Chat';
+    this.#sendNewBtn.setAttribute('data-testid', 'bv-popover-send-new');
+    this.#sendNewBtn.addEventListener('click', () => this.submitQuestion('new'));
 
-    sendRow.append(addCommentBtn, sendCurrentBtn, sendNewBtn);
+    sendRow.append(this.#addCommentBtn, this.#sendCurrentBtn, this.#sendNewBtn);
     this.#askRow.append(this.#questionInput, sendRow);
     this.#root.append(actionRow, this.#askRow);
 
@@ -122,29 +137,33 @@ export class SelectionQuotePopover {
     this.bindGlobalEvents();
   }
 
-  /**
-   * Open the floating popover anchored to a specific UI element.
-   */
-  openForElement(anchor: HTMLElement, text: string, label?: string): void {
-    const clean = text.trim();
-    if (!clean) {
-      return;
+  private openInputRow(mode: 'comment' | 'ask'): void {
+    this.#askRow.classList.remove('is-hidden');
+    if (mode === 'comment') {
+      this.#questionInput.placeholder = 'Add inline comment...';
+      this.#addCommentBtn.classList.remove('is-hidden');
+      this.#sendCurrentBtn.classList.add('is-hidden');
+      this.#sendNewBtn.classList.add('is-hidden');
+    } else {
+      this.#questionInput.placeholder = 'Ask a side question...';
+      this.#addCommentBtn.classList.add('is-hidden');
+      this.#sendCurrentBtn.classList.remove('is-hidden');
+      this.#sendNewBtn.classList.remove('is-hidden');
     }
-    this.#activeText = clean;
-    this.#activeLabel = label;
-    this.#askRow.classList.add('is-hidden');
-    this.#questionInput.value = '';
-    this.positionNearRect(anchor.getBoundingClientRect());
+    this.#questionInput.focus();
   }
 
   /**
-   * Hide the floating popover.
+   * Hide the floating popover and optionally clear the active text selection.
    */
-  close(): void {
+  close(clearSelection = false): void {
     this.#root.classList.add('is-hidden');
     this.#askRow.classList.add('is-hidden');
     this.#activeText = '';
     this.#activeLabel = undefined;
+    if (clearSelection) {
+      window.getSelection()?.removeAllRanges();
+    }
   }
 
   private submitQuestion(target: 'current' | 'new'): void {
@@ -154,7 +173,7 @@ export class SelectionQuotePopover {
     if (!text || !question) {
       return;
     }
-    this.close();
+    this.close(true);
     void this.#callbacks.onAsk(text, question, target, label);
   }
 
@@ -165,7 +184,7 @@ export class SelectionQuotePopover {
     if (!text) {
       return;
     }
-    this.close();
+    this.close(true);
     if (this.#callbacks.onAddComment) {
       void this.#callbacks.onAddComment(text, comment, label);
     } else {
@@ -197,20 +216,21 @@ export class SelectionQuotePopover {
   private bindGlobalEvents(): void {
     const handleSelectionCheck = (event: Event) => {
       const target = event.target as HTMLElement | null;
-      if (target && this.#root.contains(target)) {
+      if (target && (this.#root.contains(target) || target.closest('.bv-dag-scroll'))) {
         return;
       }
       if (
         target &&
         (target.tagName === 'INPUT' ||
           target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT')
+          target.tagName === 'SELECT' ||
+          target.tagName === 'BUTTON')
       ) {
         return;
       }
       const selection = window.getSelection();
       const selectedText = selection?.toString().trim() ?? '';
-      if (!selectedText || !selection || selection.rangeCount === 0) {
+      if (selectedText.length < 3 || !selection || selection.rangeCount === 0) {
         return;
       }
       const layout = document.querySelector('.bv-layout');
@@ -233,16 +253,13 @@ export class SelectionQuotePopover {
       if (target && this.#root.contains(target)) {
         return;
       }
-      if (target instanceof HTMLElement && target.closest('[data-testid^="quote-element-"]')) {
-        return;
-      }
       if (!this.#root.classList.contains('is-hidden')) {
-        this.close();
+        this.close(false);
       }
     });
     document.addEventListener('keydown', (event) => {
       if (event.key === 'Escape' && !this.#root.classList.contains('is-hidden')) {
-        this.close();
+        this.close(false);
       }
     });
   }

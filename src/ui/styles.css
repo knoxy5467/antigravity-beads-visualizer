@@ -342,11 +342,75 @@ body {
 }
 
 .bv-dag-scroll {
-  overflow: auto;
+  height: 460px;
+  max-height: 62vh;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
   background: var(--bv-bg-primary);
   border: 1px solid var(--bv-border-primary);
   border-radius: 6px;
-  padding: 8px;
+  padding: 4px;
+}
+
+.bv-dag-scroll.is-panning {
+  cursor: grabbing;
+}
+
+.bv-dag-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.bv-dag-legend {
+  font-size: 11px;
+  color: var(--bv-text-secondary);
+}
+
+.bv-dag-selected-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  background: var(--bv-bg-secondary);
+  border: 1px solid var(--bv-accent);
+  border-radius: 6px;
+  font-size: 11px;
+}
+
+.bv-dag-selected-info {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.bv-dag-type-pill {
+  fill: var(--bv-accent);
+}
+
+.bv-dag-type-pill.bv-type-epic { fill: var(--bv-type-epic, #a371f7); }
+.bv-dag-type-pill.bv-type-task { fill: var(--bv-type-task, #58a6ff); }
+.bv-dag-type-pill.bv-type-bug { fill: var(--bv-type-bug, #f85149); }
+.bv-dag-type-pill.bv-type-feature { fill: var(--bv-type-feature, #3fb950); }
+.bv-dag-type-pill.bv-type-chore { fill: var(--bv-type-chore, #8b949e); }
+.bv-dag-type-pill.bv-type-gate { fill: var(--bv-type-gate, #d29922); }
+
+.bv-dag-type-text {
+  font-size: 9px;
+  font-weight: 700;
+  fill: #0d1117;
+}
+
+.bv-dag-status {
+  font-size: 10px;
+  fill: var(--bv-text-secondary);
 }
 
 .bv-dag-edge {
@@ -791,6 +855,110 @@ body {
   font-size: 11px;
   color: var(--bv-text-secondary);
   word-break: break-word;
+}
+
+:root {
+  --bv-type-epic: #a371f7;
+  --bv-type-task: #58a6ff;
+  --bv-type-bug: #f85149;
+  --bv-type-feature: #3fb950;
+  --bv-type-chore: #8b949e;
+  --bv-type-gate: #d29922;
+}
+
+.bv-stats-bar {
+  margin-top: 6px;
+  padding: 4px 8px;
+  background: var(--bv-bg-primary);
+  border: 1px solid var(--bv-border-primary);
+  border-radius: 6px;
+  font-size: 11px;
+  color: var(--bv-text-secondary);
+}
+
+.bv-type-badge {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 9px;
+  font-weight: 700;
+  color: #0d1117;
+  background: var(--bv-type-task);
+  flex-shrink: 0;
+}
+
+.bv-type-epic { background: var(--bv-type-epic); }
+.bv-type-task { background: var(--bv-type-task); }
+.bv-type-bug { background: var(--bv-type-bug); }
+.bv-type-feature { background: var(--bv-type-feature); }
+.bv-type-chore { background: var(--bv-type-chore); }
+.bv-type-gate { background: var(--bv-type-gate); }
+
+.bv-node-btn.is-in-progress,
+.bv-lane-card.is-in-progress {
+  border-left: 3px solid #d29922;
+  background: rgba(210, 153, 34, 0.12);
+}
+
+.bv-dag-node.is-in-progress .bv-dag-rect {
+  stroke: #d29922;
+  stroke-width: 2;
+  fill: rgba(210, 153, 34, 0.16);
+}
+
+[data-color-mode="type"] .bv-node-btn[data-issue-type="epic"],
+[data-color-mode="type"] .bv-lane-card[data-issue-type="epic"] { border-left: 3px solid var(--bv-type-epic); }
+[data-color-mode="type"] .bv-node-btn[data-issue-type="gate"],
+[data-color-mode="type"] .bv-lane-card[data-issue-type="gate"] { border-left: 3px solid var(--bv-type-gate); }
+[data-color-mode="type"] .bv-node-btn[data-issue-type="bug"],
+[data-color-mode="type"] .bv-lane-card[data-issue-type="bug"] { border-left: 3px solid var(--bv-type-bug); }
+
+[data-color-mode="type"] .bv-dag-node[data-issue-type="epic"] .bv-dag-rect { stroke: var(--bv-type-epic); }
+[data-color-mode="type"] .bv-dag-node[data-issue-type="gate"] .bv-dag-rect { stroke: var(--bv-type-gate); }
+[data-color-mode="type"] .bv-dag-node[data-issue-type="bug"] .bv-dag-rect { stroke: var(--bv-type-bug); }
+
+.bv-color-config {
+  font-size: 11px;
+  color: var(--bv-text-secondary);
+}
+
+.bv-color-picker-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+  align-items: center;
+}
+
+.bv-color-picker-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+}
+
+.bv-lane-collapse-btn {
+  background: transparent;
+  border: 0;
+  color: var(--bv-text-primary);
+  font-weight: 600;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.bv-lane-card.is-compact {
+  padding: 6px 8px;
+}
+
+.bv-workflows-section {
+  margin-bottom: 12px;
+}
+
+.bv-workflows-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 @media (min-width: 720px) {

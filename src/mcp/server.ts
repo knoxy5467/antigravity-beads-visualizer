@@ -14,7 +14,7 @@
 //   - "How does src/mcp/server.ts configure app-only visibility and Antigravity entrypoints?"
 //   - "src/mcp/server.ts createBeadsMcpServer"
 // extras:
-//   code_hash: b6009a07f76a864b
+//   code_hash: c33565d4d7da5899
 // @scry.entry.end
 
 import { existsSync } from 'node:fs';
@@ -31,6 +31,7 @@ import {
   loadBeadsSnapshot,
   loadIssueComments,
   loadSidecarStatus,
+  runCreateGateAction,
   runGateWatchAction,
   validateWorkspaceParam,
 } from '../standalone/server.js';
@@ -578,6 +579,71 @@ export function createBeadsMcpServer(options: McpServerOptions = {}): McpServer 
         };
       } catch (err) {
         return handleToolError('beads_gate_watch', err);
+      }
+    }
+  );
+
+  server.registerTool(
+    'beads_create_gate',
+    {
+      title: 'Create Beads Gate',
+      description: 'Create a new Beads gate blocking a target issue.',
+      inputSchema: {
+        gateType: z.enum(['human', 'timer', 'gh:run', 'gh:pr']).describe('Gate type.'),
+        blocksId: z.string().describe('Target Beads issue ID blocked by this gate.'),
+        title: z.string().optional().describe('Optional custom gate title.'),
+        reason: z.string().optional().describe('Optional reason for the gate.'),
+        awaitId: z.string().optional().describe('Optional run ID or PR number for GitHub gates.'),
+        timeout: z.string().optional().describe('Optional timer duration such as 30m or 2h.'),
+        workspace: z.string().optional().describe('Optional Beads workspace path.'),
+      },
+      _meta: {
+        ui: {
+          resourceUri: APP_RESOURCE_URI,
+          visibility: ['app'],
+        },
+      },
+    },
+    async (args) => {
+      try {
+        if (!isValidBeadId(args.blocksId)) {
+          return errorResult('Invalid or missing blocksId parameter.');
+        }
+        const validatedWorkspace = await validateWorkspaceParam(args.workspace ?? null, options);
+        if (validatedWorkspace === null) {
+          return errorResult('Workspace is not in allowed Beads workspaces.');
+        }
+        const fixturePath = options.fixturePath ?? process.env.BEADS_FIXTURE_PATH;
+        let gateId: string | undefined;
+        if (!fixturePath) {
+          const created = await runCreateGateAction(
+            validatedWorkspace ?? options.cwd ?? process.cwd(),
+            {
+              gateType: args.gateType,
+              blocksId: args.blocksId,
+              title: args.title,
+              reason: args.reason,
+              awaitId: args.awaitId,
+              timeout: args.timeout,
+            }
+          );
+          gateId = created.id;
+        }
+        const payload = {
+          ok: true,
+          created: true,
+          gateId: gateId ?? null,
+          gateType: args.gateType,
+          blocksId: args.blocksId,
+          workspace: validatedWorkspace ?? null,
+          synthetic: Boolean(fixturePath),
+        };
+        return {
+          content: [{ type: 'text' as const, text: JSON.stringify(payload) }],
+          structuredContent: payload,
+        };
+      } catch (err) {
+        return handleToolError('beads_create_gate', err);
       }
     }
   );

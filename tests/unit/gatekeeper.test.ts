@@ -328,3 +328,35 @@ test('GateWatchCoordinator runs continuous watch ticks, triggers callbacks, and 
   assert.equal(watcher.isWatching('/synthetic/repo-watch'), false);
   watcher.stopAll();
 });
+
+test('GatekeeperEngine.createGate runs bd gate create and validates inputs', async () => {
+  const calls: string[] = [];
+  const engine = new GatekeeperEngine({
+    runBd: async (args) => {
+      calls.push(args.join(' '));
+      return JSON.stringify({ id: 'bv-gate-new-1' });
+    },
+  });
+
+  const created = await engine.createGate('/synthetic/repo-a', {
+    gateType: 'timer',
+    blocksId: 'bv-task-inspector',
+    title: 'Gate: Wait 30m',
+    timeout: '30m',
+    reason: 'Wait before release.',
+  });
+
+  assert.equal(created.id, 'bv-gate-new-1');
+  assert.equal(calls.length, 1);
+  assert.match(calls[0], /^gate create --blocks bv-task-inspector --type=timer/);
+  assert.match(calls[0], /--timeout 30m/);
+  assert.match(calls[0], /--title Gate: Wait 30m/);
+  assert.match(calls[0], /--reason Wait before release\./);
+
+  await assert.rejects(() =>
+    engine.createGate('/synthetic/repo-a', {
+      gateType: 'human',
+      blocksId: '--bad-id',
+    })
+  );
+});

@@ -14,12 +14,14 @@
 //   - "How does gates.ts display sidecar health, managed agents, and gate controls?"
 //   - "src/ui/views/gates.ts renderGatesView"
 // extras:
-//   code_hash: 105bd233e5d4ff41
+//   code_hash: 29cf6162acae510c
 // @scry.entry.end
 
 import { matchesIssueFilter, type BeadIssue, type BeadSnapshot, type IssueFilterState } from '../../core/graph.js';
 import type {
   AutonomousControlAction,
+  CreateGateParams,
+  GateCreateType,
   ManagedAgentRuntime,
   MonitoredGateRecord,
   SidecarStateSnapshot,
@@ -43,7 +45,7 @@ export function renderGatesView(
   snapshot: BeadSnapshot,
   selectedId: string | null,
   onSelect: (issue: BeadIssue) => void,
-  onQuote: (issue: BeadIssue) => void,
+  _onQuote: (issue: BeadIssue) => void,
   onSendDecision: (issue: BeadIssue) => void,
   sidecarState?: SidecarStateSnapshot | null,
   onResolveGate?: (issue: BeadIssue) => void,
@@ -53,7 +55,8 @@ export function renderGatesView(
   issueFilters?: IssueFilterState,
   gatesFilters?: GatesFilterState,
   onGatesFilterChange?: () => void,
-  onGateWatch?: (action: 'check_now' | 'start' | 'stop') => void
+  onGateWatch?: (action: 'check_now' | 'start' | 'stop') => void,
+  onCreateGate?: (params: CreateGateParams) => void
 ): void {
   container.replaceChildren();
 
@@ -353,6 +356,108 @@ export function renderGatesView(
     sidecarPanel.appendChild(dispatchSection.details);
   }
 
+  if (onCreateGate) {
+    const createGateSection = createCollapsible('Add Gate');
+    createGateSection.details.open = false;
+    createGateSection.details.setAttribute('data-testid', 'bv-create-gate-panel');
+
+    const gateForm = document.createElement('form');
+    gateForm.className = 'bv-spawn-form';
+
+    const gateTopRow = document.createElement('div');
+    gateTopRow.className = 'bv-form-row-2';
+
+    const gateTypeSelect = document.createElement('select');
+    gateTypeSelect.className = 'bv-select';
+    gateTypeSelect.setAttribute('aria-label', 'Gate Type');
+    gateTypeSelect.setAttribute('data-testid', 'create-gate-type');
+    for (const gt of ['human', 'timer', 'gh:run', 'gh:pr'] as const) {
+      const opt = document.createElement('option');
+      opt.value = gt;
+      opt.textContent = gt;
+      gateTypeSelect.appendChild(opt);
+    }
+
+    const blocksSelect = document.createElement('select');
+    blocksSelect.className = 'bv-select';
+    blocksSelect.setAttribute('aria-label', 'Blocked Issue');
+    blocksSelect.setAttribute('data-testid', 'create-gate-blocks');
+    const blockCandidates = snapshot.issues.filter((item) => item.status !== 'closed');
+    for (const item of blockCandidates) {
+      const opt = document.createElement('option');
+      opt.value = item.id;
+      opt.textContent = `${item.id}: ${item.title.slice(0, 28)}`;
+      if (selectedId === item.id) {
+        opt.selected = true;
+      }
+      blocksSelect.appendChild(opt);
+    }
+    gateTopRow.append(gateTypeSelect, blocksSelect);
+
+    const titleInput = document.createElement('input');
+    titleInput.type = 'text';
+    titleInput.className = 'bv-input';
+    titleInput.placeholder = 'Optional title (e.g. Gate: Design Sign-Off)';
+    titleInput.setAttribute('aria-label', 'Gate Title');
+    titleInput.setAttribute('data-testid', 'create-gate-title');
+
+    const metaRow = document.createElement('div');
+    metaRow.className = 'bv-form-row-2';
+
+    const awaitInput = document.createElement('input');
+    awaitInput.type = 'text';
+    awaitInput.className = 'bv-input';
+    awaitInput.placeholder = 'Await ID (run or PR #)';
+    awaitInput.setAttribute('aria-label', 'Gate Await ID');
+    awaitInput.setAttribute('data-testid', 'create-gate-await-id');
+
+    const timeoutInput = document.createElement('input');
+    timeoutInput.type = 'text';
+    timeoutInput.className = 'bv-input';
+    timeoutInput.placeholder = 'Timeout (e.g. 30m, 2h)';
+    timeoutInput.setAttribute('aria-label', 'Gate Timeout');
+    timeoutInput.setAttribute('data-testid', 'create-gate-timeout');
+    metaRow.append(awaitInput, timeoutInput);
+
+    const reasonInput = document.createElement('input');
+    reasonInput.type = 'text';
+    reasonInput.className = 'bv-input';
+    reasonInput.placeholder = 'Reason for gate...';
+    reasonInput.setAttribute('aria-label', 'Gate Reason');
+    reasonInput.setAttribute('data-testid', 'create-gate-reason');
+
+    const submitGateBtn = document.createElement('button');
+    submitGateBtn.type = 'submit';
+    submitGateBtn.className = 'bv-btn bv-btn-sm bv-btn-primary';
+    submitGateBtn.textContent = 'Create Gate';
+    submitGateBtn.setAttribute('data-testid', 'create-gate-submit');
+
+    gateForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const blocksId = blocksSelect.value.trim();
+      if (!blocksId) return;
+      const gateType = (
+        gateTypeSelect.value === 'timer' ||
+        gateTypeSelect.value === 'gh:run' ||
+        gateTypeSelect.value === 'gh:pr'
+          ? gateTypeSelect.value
+          : 'human'
+      ) as GateCreateType;
+      onCreateGate({
+        gateType,
+        blocksId,
+        title: titleInput.value.trim() || undefined,
+        awaitId: awaitInput.value.trim() || undefined,
+        timeout: timeoutInput.value.trim() || undefined,
+        reason: reasonInput.value.trim() || undefined,
+      });
+    });
+
+    gateForm.append(gateTopRow, titleInput, metaRow, reasonInput, submitGateBtn);
+    createGateSection.body.appendChild(gateForm);
+    sidecarPanel.appendChild(createGateSection.details);
+  }
+
   container.appendChild(sidecarPanel);
 
   const activeGateState = sidecarState?.gateStates?.[0];
@@ -546,13 +651,6 @@ export function renderGatesView(
     const actions = document.createElement('div');
     actions.className = 'bv-gate-actions';
 
-    const quoteBtn = document.createElement('button');
-    quoteBtn.type = 'button';
-    quoteBtn.className = 'bv-btn bv-btn-sm';
-    quoteBtn.textContent = 'Quote Gate';
-    quoteBtn.setAttribute('data-testid', `gate-quote-${gate.id}`);
-    quoteBtn.addEventListener('click', () => onQuote(gate));
-
     const decideBtn = document.createElement('button');
     decideBtn.type = 'button';
     decideBtn.className = 'bv-btn bv-btn-sm bv-btn-primary';
@@ -560,7 +658,7 @@ export function renderGatesView(
     decideBtn.setAttribute('data-testid', `gate-decision-${gate.id}`);
     decideBtn.addEventListener('click', () => onSendDecision(gate));
 
-    actions.append(quoteBtn, decideBtn);
+    actions.append(decideBtn);
 
     if (onResolveGate && gate.status !== 'closed') {
       const resolveBtn = document.createElement('button');

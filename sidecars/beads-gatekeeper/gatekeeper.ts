@@ -14,7 +14,7 @@
 //   - "How does GatekeeperEngine run bd gate commands and deduplicate waiter notifications?"
 //   - "sidecars/beads-gatekeeper/gatekeeper.ts GatekeeperEngine"
 // extras:
-//   code_hash: 08dba4e4bca01c00
+//   code_hash: 5d69257c7838f129
 // @scry.entry.end
 
 import { execFile } from 'node:child_process';
@@ -27,13 +27,17 @@ import {
   resolveBdExecutable,
 } from '../../src/standalone/server.js';
 import type {
+  CreateGateParams,
   DoltHealthState,
+  GateCreateType,
   GateHookEvent,
   GateMonitorState,
   MonitoredGateRecord,
   OptInWorkspaceConfig,
   SidecarStateSnapshot,
 } from './types.js';
+
+const VALID_GATE_TYPES = new Set<GateCreateType>(['human', 'timer', 'gh:run', 'gh:pr']);
 
 const execFileAsync = promisify(execFile);
 
@@ -439,6 +443,44 @@ export class GatekeeperEngine {
     }
     const cleanReason = reason.trim() || 'Approved from Beads Visualizer.';
     await this.#runBd(['gate', 'resolve', gateId, '--reason', cleanReason, '--json'], workspacePath);
+  }
+
+  /**
+   * Create a new Beads gate blocking a target issue via bd gate create.
+   */
+  async createGate(
+    workspacePath: string,
+    params: CreateGateParams
+  ): Promise<{ id?: string; raw: string }> {
+    if (!VALID_GATE_TYPES.has(params.gateType)) {
+      throw new Error(`Invalid gate type: ${String(params.gateType)}`);
+    }
+    if (!isValidBeadId(params.blocksId)) {
+      throw new Error(`Invalid blocksId: ${params.blocksId}`);
+    }
+    const args = ['gate', 'create', '--blocks', params.blocksId, `--type=${params.gateType}`];
+    if (params.awaitId && params.awaitId.trim()) {
+      args.push('--await-id', params.awaitId.trim());
+    }
+    if (params.timeout && params.timeout.trim()) {
+      args.push('--timeout', params.timeout.trim());
+    }
+    if (params.title && params.title.trim()) {
+      args.push('--title', params.title.trim());
+    }
+    if (params.reason && params.reason.trim()) {
+      args.push('--reason', params.reason.trim());
+    }
+    args.push('--json');
+    const raw = await this.#runBd(args, workspacePath);
+    const parsed = parseBdJsonOutput(raw) as { id?: unknown } | Array<{ id?: unknown }> | null;
+    let id: string | undefined;
+    if (Array.isArray(parsed) && parsed[0] && typeof parsed[0].id === 'string') {
+      id = parsed[0].id;
+    } else if (parsed && !Array.isArray(parsed) && typeof parsed.id === 'string') {
+      id = parsed.id;
+    }
+    return { id, raw };
   }
 
   /**

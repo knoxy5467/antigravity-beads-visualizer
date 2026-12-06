@@ -14,7 +14,7 @@
 //   - "How does tree.ts filter nested nodes while preserving matching descendants?"
 //   - "src/ui/views/tree.ts renderEpicTreeView"
 // extras:
-//   code_hash: 35c8358edbaa9de4
+//   code_hash: eac54971166c7c7c
 // @scry.entry.end
 
 import {
@@ -34,8 +34,7 @@ function renderNodeElement(
   selectedId: string | null,
   collapsedIds: Set<string>,
   onSelect: (issue: BeadIssue) => void,
-  onToggleCollapse: (id: string) => void,
-  onQuickQuote?: (anchor: HTMLElement, issue: BeadIssue) => void
+  onToggleCollapse: (id: string) => void
 ): HTMLDivElement {
   const wrapper = document.createElement('div');
   wrapper.className = 'bv-node';
@@ -61,17 +60,32 @@ function renderNodeElement(
     row.appendChild(spacer);
   }
 
+  const typeKey = (node.issue_type || 'task').toLowerCase();
+  const statusKey = node.status || 'open';
+  const priorityKey = String(node.priority ?? 2);
+
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'bv-node-btn';
+  if (statusKey === 'in_progress') {
+    btn.classList.add('is-in-progress');
+  }
   if (selectedId === node.id) {
     btn.classList.add('is-selected');
   }
+  btn.setAttribute('data-issue-type', typeKey);
+  btn.setAttribute('data-status', statusKey);
+  btn.setAttribute('data-priority', priorityKey);
   btn.setAttribute('data-testid', `tree-node-${node.id}`);
 
   const stats = computeCompletion(node);
   const labelWrap = document.createElement('span');
   labelWrap.className = 'bv-node-title-wrap';
+
+  const typeBadge = document.createElement('span');
+  typeBadge.className = `bv-type-badge bv-type-${typeKey}`;
+  typeBadge.setAttribute('data-testid', `tree-type-badge-${node.id}`);
+  typeBadge.textContent = typeKey.toUpperCase();
 
   const depthPill = document.createElement('span');
   depthPill.className = 'bv-depth-pill';
@@ -79,7 +93,7 @@ function renderNodeElement(
 
   const labelText = document.createElement('span');
   labelText.textContent = `${node.id}: ${node.title}`;
-  labelWrap.append(depthPill, labelText);
+  labelWrap.append(typeBadge, depthPill, labelText);
 
   const meta = document.createElement('span');
   meta.className = 'bv-meta';
@@ -101,20 +115,6 @@ function renderNodeElement(
   btn.addEventListener('click', () => onSelect(node));
   row.appendChild(btn);
 
-  if (onQuickQuote) {
-    const quoteTrigger = document.createElement('button');
-    quoteTrigger.type = 'button';
-    quoteTrigger.className = 'bv-btn bv-btn-sm bv-quick-quote-btn';
-    quoteTrigger.textContent = 'Quote';
-    quoteTrigger.setAttribute('data-testid', `quote-element-${node.id}`);
-    quoteTrigger.setAttribute('aria-label', `Quote or ask about ${node.id}`);
-    quoteTrigger.addEventListener('click', (event) => {
-      event.stopPropagation();
-      onQuickQuote(quoteTrigger, node);
-    });
-    row.appendChild(quoteTrigger);
-  }
-
   wrapper.appendChild(row);
 
   if (hasChildren && !isCollapsed) {
@@ -122,7 +122,7 @@ function renderNodeElement(
     childrenWrap.className = 'bv-node-children';
     for (const child of node.children) {
       childrenWrap.appendChild(
-        renderNodeElement(child, selectedId, collapsedIds, onSelect, onToggleCollapse, onQuickQuote)
+        renderNodeElement(child, selectedId, collapsedIds, onSelect, onToggleCollapse)
       );
     }
     wrapper.appendChild(childrenWrap);
@@ -141,8 +141,7 @@ export function renderEpicTreeView(
   collapsedIds: Set<string>,
   filters: TreeFilterState,
   onSelect: (issue: BeadIssue) => void,
-  onToggleCollapse: (id: string) => void,
-  onQuickQuote?: (anchor: HTMLElement, issue: BeadIssue) => void
+  onToggleCollapse: (id: string) => void
 ): void {
   container.replaceChildren();
   const roots = filterEpicTree(snapshot.issues, filters);
@@ -157,7 +156,7 @@ export function renderEpicTreeView(
 
   for (const root of roots) {
     container.appendChild(
-      renderNodeElement(root, selectedId, collapsedIds, onSelect, onToggleCollapse, onQuickQuote)
+      renderNodeElement(root, selectedId, collapsedIds, onSelect, onToggleCollapse)
     );
   }
 }
