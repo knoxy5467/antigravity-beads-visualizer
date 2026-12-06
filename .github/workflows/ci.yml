@@ -49,7 +49,7 @@ jobs:
       - name: Run Node unit tests
         run: npm run test:unit
       - name: Run PII guard on repository fixtures and docs
-        run: python -m tools.pii_guard tests/fixtures/ docs/
+        run: python -m tools.pii_guard tests/fixtures/ docs/ wiki/ README.md CONTRIBUTING.md
       - name: Read pinned Beads and Dolt versions
         run: |
           BD_VERSION=$(tr -d '[:space:]' < .beads/version.txt)
@@ -78,6 +78,13 @@ jobs:
             rm -rf /tmp/dolt-dl
           fi
           echo "$HOME/.local/beads-ci-bin" >> "$GITHUB_PATH"
+      - name: Cache Beads Dolt database
+        uses: actions/cache@v4
+        with:
+          path: .beads/dolt/bv
+          key: beads-dolt-bv-${{ env.DOLT_VERSION }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            beads-dolt-bv-${{ env.DOLT_VERSION }}-
       - name: Bootstrap Beads Dolt server
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -87,7 +94,17 @@ jobs:
           dolt config --global --add user.name "ci-bot"
           dolt config --global --add user.email "ci@example.test"
           mkdir -p .beads/dolt
-          if ! dolt clone "git+https://github.com/${GITHUB_REPOSITORY}" .beads/dolt/bv; then
+          if [ -d .beads/dolt/bv/.dolt ]; then
+            if ! (cd .beads/dolt/bv && dolt pull); then
+              echo "Cached Dolt pull failed; falling back to fresh dolt clone."
+              rm -rf .beads/dolt/bv
+              dolt clone "git+https://github.com/${GITHUB_REPOSITORY}" .beads/dolt/bv || true
+            fi
+          else
+            rm -rf .beads/dolt/bv
+            dolt clone "git+https://github.com/${GITHUB_REPOSITORY}" .beads/dolt/bv || true
+          fi
+          if [ ! -d .beads/dolt/bv/.dolt ]; then
             echo "Dolt remote ref not ready yet; initializing ephemeral CI database."
             bd init --prefix bv --non-interactive --server --server-port 3307 --init-if-missing
           fi
@@ -117,6 +134,11 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: |
           python -m tools.sdlc_gate pr-gate --base-ref "origin/${{ github.base_ref }}" --head-ref HEAD --require-bd --verify-beads-exist
+      - name: Verify Scry symbol coverage and code hashes (PR diff)
+        if: github.event_name == 'pull_request'
+        run: python -m tools.scry_symbol_guard verify-diff --base-ref "origin/${{ github.base_ref }}" --head-ref HEAD
+      - name: Verify Scry symbol coverage and code hashes (all source files)
+        run: python -m tools.scry_symbol_guard verify-all
       - name: Stop Beads Dolt server
         if: always()
         run: |

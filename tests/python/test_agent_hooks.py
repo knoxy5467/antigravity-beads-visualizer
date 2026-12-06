@@ -127,3 +127,83 @@ def test_record_gate_hook_event_and_session_liveness(tmp_path: Path, monkeypatch
     )
     liveness = read_sidecar_liveness()
     assert liveness["daemonPid"] == 9876
+
+
+def test_stop_gate_requires_playwright_e2e_when_ui_files_dirty(tmp_path: Path, monkeypatch) -> None:
+    """Verify Stop hook requires tests/e2e/ changes when src/ui/ files are modified."""
+    import stop_gate
+
+    monkeypatch.setattr(stop_gate, "get_staged_files", lambda _root: [])
+    monkeypatch.setattr(stop_gate, "get_git_status_porcelain", lambda _root: [" M src/ui/styles.css"])
+    monkeypatch.setattr(
+        stop_gate,
+        "get_in_progress_beads",
+        lambda _root, **_kwargs: (
+            True,
+            [
+                {
+                    "id": "bv-1",
+                    "notes": "COMPLETED: x | IN PROGRESS: y | NEXT: z | BLOCKERS: none | KEY DECISION: a",
+                }
+            ],
+            "",
+        ),
+    )
+    monkeypatch.setattr(stop_gate, "record_gate_hook_event", lambda **_kwargs: None)
+
+    res_block = evaluate_stop({"terminationReason": "NO_TOOL_CALL"}, repo_root=tmp_path)
+    assert res_block["decision"] == "continue"
+    assert "tests/e2e/" in res_block["reason"]
+
+    monkeypatch.setattr(
+        stop_gate,
+        "get_git_status_porcelain",
+        lambda _root: [" M src/ui/styles.css", " M tests/e2e/visualizer.spec.ts"],
+    )
+    res_allow = evaluate_stop({"terminationReason": "NO_TOOL_CALL"}, repo_root=tmp_path)
+    assert res_allow["decision"] == "allow"
+
+
+def test_get_in_progress_beads_bypass_cache_clears_stale_cache(tmp_path: Path, monkeypatch) -> None:
+    """Verify use_cache=False queries live bd state and removes stale cache when empty."""
+    import json
+    import time
+
+    import _common
+
+    beads_dir = tmp_path / ".beads"
+    beads_dir.mkdir()
+    cache_file = beads_dir / ".hook_active_cache.json"
+    cache_file.write_text(
+        json.dumps({"ts": time.time(), "active": [{"id": "bv-old"}]}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(_common, "run_bd", lambda _args, cwd=tmp_path: (0, "[]", ""))
+
+    ok, active, _err = _common.get_in_progress_beads(tmp_path, use_cache=False)
+    assert ok is True
+    assert active == []
+    assert not cache_file.exists()
+
+
+def test_stop_gate_queries_live_beads_ignoring_stale_cache(tmp_path: Path, monkeypatch) -> None:
+    """Verify stop_gate ignores stale .hook_active_cache.json when live beads are empty."""
+    import json
+    import time
+
+    import _common
+    import stop_gate
+
+    beads_dir = tmp_path / ".beads"
+    beads_dir.mkdir()
+    cache_file = beads_dir / ".hook_active_cache.json"
+    cache_file.write_text(
+        json.dumps({"ts": time.time(), "active": [{"id": "bv-old", "notes": ""}]}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(stop_gate, "get_staged_files", lambda _root: [])
+    monkeypatch.setattr(stop_gate, "get_git_status_porcelain", lambda _root: ["?? notes.pdf"])
+    monkeypatch.setattr(_common, "run_bd", lambda _args, cwd=tmp_path: (0, "[]", ""))
+
+    res = evaluate_stop({"terminationReason": "NO_TOOL_CALL"}, repo_root=tmp_path)
+    assert res["decision"] == "allow"

@@ -445,4 +445,144 @@ test.describe('Beads Visualizer 4-Tab Prototype', () => {
 
     await page.screenshot({ path: 'test-results/pr-media/synthetic-sidecar-workflows.png', fullPage: true });
   });
+
+  test('renders cleanly in a narrow 380px sidebar viewport without horizontal overflow', async ({ page }) => {
+    await page.setViewportSize({ width: 380, height: 900 });
+    await page.goto('/');
+    await page.getByTestId('auto-poll-toggle').uncheck();
+
+    // Tree tab: inspector stacks below tree and no horizontal overflow
+    await page.getByTestId('tab-tree').click();
+    const treeOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1
+    );
+    expect(treeOverflow).toBe(false);
+
+    const treeBox = await page.getByTestId('bv-epic-tree').boundingBox();
+    const inspectorBox = await page.getByTestId('bv-inspector').boundingBox();
+    expect(treeBox).not.toBeNull();
+    expect(inspectorBox).not.toBeNull();
+    expect(inspectorBox!.y).toBeGreaterThanOrEqual(treeBox!.y);
+    await page.screenshot({ path: 'test-results/pr-media/synthetic-sidebar-tree.png', fullPage: true });
+
+    // DAG tab: no horizontal page overflow
+    await page.getByTestId('tab-dag').click();
+    const dagOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1
+    );
+    expect(dagOverflow).toBe(false);
+
+    // Board tab: 4 lanes stack vertically
+    await page.getByTestId('tab-board').click();
+    const boardOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1
+    );
+    expect(boardOverflow).toBe(false);
+    const readyBox = await page.getByTestId('lane-ready').boundingBox();
+    const inProgBox = await page.getByTestId('lane-in_progress').boundingBox();
+    expect(readyBox).not.toBeNull();
+    expect(inProgBox).not.toBeNull();
+    expect(inProgBox!.y).toBeGreaterThanOrEqual(readyBox!.y + readyBox!.height - 2);
+    await page.screenshot({ path: 'test-results/pr-media/synthetic-sidebar-board.png', fullPage: true });
+
+    // Gates tab: spawn controls fit inside 380px width
+    await page.getByTestId('tab-gates').click();
+    const gatesOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1
+    );
+    expect(gatesOverflow).toBe(false);
+    for (const id of [
+      'sidecar-spawn-bead',
+      'sidecar-spawn-runtime',
+      'sidecar-spawn-prompt',
+      'sidecar-spawn-btn',
+      'sidecar-drive-epic-btn',
+    ]) {
+      const box = await page.getByTestId(id).boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.x + box!.width).toBeLessThanOrEqual(380);
+    }
+    await page.screenshot({ path: 'test-results/pr-media/synthetic-sidebar-gates.png', fullPage: true });
+  });
+
+  test('highlights text and UI elements to quote or ask a side question via floating popover', async ({ page }) => {
+    await page.goto('/');
+    await page.getByTestId('auto-poll-toggle').uncheck();
+    await page.getByTestId('tree-node-bv-task-gate-check').click();
+    await expect(page.getByTestId('bv-inspector')).toContainText('bv-task-gate-check');
+
+    // Programmatically select text inside #inspector-body and trigger mouseup
+    await page.evaluate(() => {
+      const container = document.getElementById('inspector-body');
+      if (!container) throw new Error('Missing inspector-body');
+      const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+      let targetNode: Text | null = null;
+      while (walker.nextNode()) {
+        const node = walker.currentNode as Text;
+        if (node.textContent && node.textContent.includes('Blocked until inspector panel')) {
+          targetNode = node;
+          break;
+        }
+      }
+      if (!targetNode) throw new Error('Target text node not found');
+      const range = document.createRange();
+      range.setStart(targetNode, 0);
+      range.setEnd(targetNode, targetNode.textContent!.length);
+      const sel = window.getSelection();
+      sel?.removeAllRanges();
+      sel?.addRange(range);
+      container.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+
+    const popover = page.getByTestId('bv-selection-popover');
+    await expect(popover).toBeVisible();
+    await page.getByTestId('bv-popover-quote').click();
+    await expect(page.getByTestId('bv-quote-preview')).toBeVisible();
+    await expect(page.getByTestId('bv-quote-preview')).toContainText('Blocked until inspector');
+    await expect(page.getByTestId('bv-action-status')).toContainText('quote');
+
+    // Quick-quote UI element trigger on tree node -> Ask side question
+    await page.getByTestId('quote-element-bv-task-inspector').click();
+    await expect(popover).toBeVisible();
+    await page.getByTestId('bv-popover-ask').click();
+    await page.getByTestId('bv-popover-question-input').fill('Why is this blocked?');
+    await page.getByTestId('bv-popover-send-new').click();
+    await expect(page.getByTestId('bv-action-status')).toContainText('new conversation');
+    await expect(page.getByTestId('bv-action-status')).toContainText('Why is this blocked?');
+
+    // Clear quote
+    await page.getByTestId('bv-quote-clear-btn').click();
+    await expect(page.getByTestId('bv-quote-preview')).toBeHidden();
+  });
+
+  test('renders autonomous control plane state, epic budgets, and pause/takeover controls in narrow sidebar', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 380, height: 900 });
+    await page.goto('/');
+
+    await page.getByTestId('tab-gates').click();
+    const panel = page.getByTestId('bv-autonomous-panel');
+    await expect(panel).toBeVisible();
+    await expect(panel).toContainText('bv-task-inspector');
+    await expect(panel).toContainText('RUNNING_WORKER');
+    await expect(panel).toContainText('bv-task-gate-check');
+    await expect(panel).toContainText('AWAITING_CI');
+    await expect(panel).toContainText('$1.25 / $5.00');
+    await expect(panel).toContainText('gate-run-syn-1');
+
+    const opencodeOption = page.locator('#sidecar-spawn-runtime option[value="opencode"]');
+    await expect(opencodeOption).toHaveCount(1);
+
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+    expect(overflow).toBe(false);
+
+    await page.screenshot({ path: 'test-results/pr-media/synthetic-sidebar-autonomous-380.png', fullPage: false });
+
+    await page.getByTestId('bv-pause-epic-bv-meta-demo').click();
+    await expect(page.getByTestId('bv-action-status')).toContainText('bv-meta-demo');
+
+    await page.getByTestId('bv-takeover-bead-bv-task-inspector').click();
+    await expect(page.getByTestId('bv-action-status')).toContainText('bv-task-inspector');
+  });
 });

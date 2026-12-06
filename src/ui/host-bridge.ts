@@ -13,6 +13,8 @@
 // seeded_questions:
 //   - "How does host-bridge.ts switch between standalone HTTP and MCP App host calls?"
 //   - "src/ui/host-bridge.ts createHostBridge"
+// extras:
+//   code_hash: 71ec4dd300d40bcb
 // @scry.entry.end
 
 import {
@@ -26,7 +28,11 @@ import {
   type BeadIssue,
   type BeadSnapshot,
 } from '../core/graph.js';
-import type { ManagedAgentRuntime, SidecarStateSnapshot } from '../../sidecars/beads-gatekeeper/types.js';
+import type {
+  AutonomousControlAction,
+  ManagedAgentRuntime,
+  SidecarStateSnapshot,
+} from '../../sidecars/beads-gatekeeper/types.js';
 
 export interface SnapshotResponse extends BeadSnapshot {
   unchanged?: boolean;
@@ -51,8 +57,24 @@ export interface HostBridge {
     prompt?: string,
     workspace?: string
   ): Promise<string>;
+  autonomousControl(
+    action: AutonomousControlAction,
+    targetId: string,
+    reason?: string,
+    workspace?: string
+  ): Promise<string>;
   quoteBead(issue: BeadIssue): Promise<string>;
+  quoteText(text: string, label?: string): Promise<string>;
+  clearQuote(): Promise<void>;
   sendAgentMessage(text: string, target?: 'current' | 'new'): Promise<string>;
+}
+
+/**
+ * Format an arbitrary UI text excerpt into a clean quote block.
+ */
+export function formatExcerptQuote(text: string, label?: string): string {
+  const clean = text.trim().replace(/\s+/g, ' ').slice(0, 600);
+  return label ? `[Quote: ${label}]\n> ${clean}` : `> ${clean}`;
 }
 
 function isEmbeddedFrame(): boolean {
@@ -228,6 +250,24 @@ function createEmbeddedMcpBridge(): HostBridge {
       return `Queued epic workflow conversation for ${epicId}.`;
     },
 
+    async autonomousControl(
+      action: AutonomousControlAction,
+      targetId: string,
+      reason?: string,
+      workspace?: string
+    ): Promise<string> {
+      const app = await getApp();
+      const args: Record<string, unknown> = { action, targetId };
+      if (reason) args.reason = reason;
+      if (workspace) args.workspace = workspace;
+      const result = await app.callServerTool({
+        name: 'beads_autonomous_control',
+        arguments: args,
+      });
+      parseToolPayload<{ ok?: boolean }>(result);
+      return `Queued ${action} for ${targetId}.`;
+    },
+
     async quoteBead(issue: BeadIssue): Promise<string> {
       const payload = formatQuotePayload(issue);
       const app = await getApp();
@@ -238,6 +278,26 @@ function createEmbeddedMcpBridge(): HostBridge {
         });
       }
       return payload;
+    },
+
+    async quoteText(text: string, label?: string): Promise<string> {
+      const payload = formatExcerptQuote(text, label);
+      const app = await getApp();
+      const caps = app.getHostCapabilities();
+      if (caps?.updateModelContext) {
+        await app.updateModelContext({
+          content: [{ type: 'text', text: payload }],
+        });
+      }
+      return payload;
+    },
+
+    async clearQuote(): Promise<void> {
+      const app = await getApp();
+      const caps = app.getHostCapabilities();
+      if (caps?.updateModelContext) {
+        await app.updateModelContext({ content: [] });
+      }
     },
 
     async sendAgentMessage(text: string, target: 'current' | 'new' = 'current'): Promise<string> {
@@ -359,6 +419,23 @@ export function createHostBridge(): HostBridge {
       return `Queued epic workflow conversation for ${epicId}.`;
     },
 
+    async autonomousControl(
+      action: AutonomousControlAction,
+      targetId: string,
+      reason?: string,
+      workspace?: string
+    ): Promise<string> {
+      const res = await fetch('/api/sidecar/autonomous-control', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, targetId, reason, workspace }),
+      });
+      if (!res.ok) {
+        throw new Error(await readHttpError(res));
+      }
+      return `Queued ${action} for ${targetId}.`;
+    },
+
     async quoteBead(issue: BeadIssue): Promise<string> {
       const payload = formatQuotePayload(issue);
       if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
@@ -369,6 +446,22 @@ export function createHostBridge(): HostBridge {
         }
       }
       return payload;
+    },
+
+    async quoteText(text: string, label?: string): Promise<string> {
+      const payload = formatExcerptQuote(text, label);
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        try {
+          await navigator.clipboard.writeText(payload);
+        } catch {
+          // Ignore clipboard permission errors in headless browsers.
+        }
+      }
+      return payload;
+    },
+
+    async clearQuote(): Promise<void> {
+      return undefined;
     },
 
     async sendAgentMessage(text: string, target: 'current' | 'new' = 'current'): Promise<string> {

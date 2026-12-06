@@ -13,6 +13,8 @@
 // seeded_questions:
 //   - "How does workspace-registry.ts validate opt-in workspaces and parse metadata.json?"
 //   - "sidecars/beads-gatekeeper/workspace-registry.ts loadOptInConfig"
+// extras:
+//   code_hash: 35837fd28c80630e
 // @scry.entry.end
 
 import { existsSync } from 'node:fs';

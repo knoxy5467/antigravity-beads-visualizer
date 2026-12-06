@@ -13,10 +13,21 @@
 // seeded_questions:
 //   - "How does gates.ts display sidecar health, managed agents, and gate controls?"
 //   - "src/ui/views/gates.ts renderGatesView"
+// extras:
+//   code_hash: 0cf301654d092b0a
 // @scry.entry.end
 
 import type { BeadIssue, BeadSnapshot } from '../../core/graph.js';
-import type { ManagedAgentRuntime, SidecarStateSnapshot } from '../../../sidecars/beads-gatekeeper/types.js';
+import type {
+  AutonomousControlAction,
+  ManagedAgentRuntime,
+  SidecarStateSnapshot,
+} from '../../../sidecars/beads-gatekeeper/types.js';
+
+function parseRuntimeValue(value: string): ManagedAgentRuntime {
+  if (value === 'agy' || value === 'opencode') return value;
+  return 'desktop';
+}
 
 /**
  * Render the Gates and Approvals view with sidecar status and worker controls.
@@ -31,7 +42,8 @@ export function renderGatesView(
   sidecarState?: SidecarStateSnapshot | null,
   onResolveGate?: (issue: BeadIssue) => void,
   onSpawnAgent?: (beadId: string, runtime: ManagedAgentRuntime, prompt: string) => void,
-  onDriveEpic?: (epicId: string, runtime: ManagedAgentRuntime, prompt: string) => void
+  onDriveEpic?: (epicId: string, runtime: ManagedAgentRuntime, prompt: string) => void,
+  onAutonomousControl?: (action: AutonomousControlAction, targetId: string, reason?: string) => void
 ): void {
   container.replaceChildren();
 
@@ -44,6 +56,19 @@ export function renderGatesView(
   sidecarHeader.textContent = 'Sidecar Gatekeeper and Workers';
   sidecarPanel.appendChild(sidecarHeader);
 
+  const createCollapsible = (title: string): { details: HTMLDetailsElement; body: HTMLDivElement } => {
+    const details = document.createElement('details');
+    details.open = true;
+    details.className = 'bv-collapsible';
+    const summary = document.createElement('summary');
+    summary.textContent = title;
+    const body = document.createElement('div');
+    body.className = 'bv-collapsible-body';
+    details.append(summary, body);
+    return { details, body };
+  };
+
+  const workersSection = createCollapsible('Dolt & Workers');
   const doltGrid = document.createElement('div');
   doltGrid.className = 'bv-sidecar-grid';
   if (sidecarState && sidecarState.doltStates.length > 0) {
@@ -59,7 +84,7 @@ export function renderGatesView(
     idleNote.textContent = 'No opt-in Dolt servers reported by sidecar.';
     doltGrid.appendChild(idleNote);
   }
-  sidecarPanel.appendChild(doltGrid);
+  workersSection.body.appendChild(doltGrid);
 
   const agentsWrap = document.createElement('div');
   agentsWrap.className = 'bv-sidecar-agents';
@@ -67,7 +92,7 @@ export function renderGatesView(
   if (sidecarState && sidecarState.agents.length > 0) {
     for (const agent of sidecarState.agents) {
       const row = document.createElement('div');
-      row.className = 'bv-sidecar-agent-row';
+      row.className = 'bv-compact-item';
       row.textContent = `${agent.id} | ${agent.runtime} | ${agent.beadId} | ${agent.status}`;
       agentsWrap.appendChild(row);
     }
@@ -77,8 +102,10 @@ export function renderGatesView(
     none.textContent = 'No managed workers active.';
     agentsWrap.appendChild(none);
   }
-  sidecarPanel.appendChild(agentsWrap);
+  workersSection.body.appendChild(agentsWrap);
+  sidecarPanel.appendChild(workersSection.details);
 
+  const gatesSection = createCollapsible('Monitored Gates & Hooks');
   const monitoredWrap = document.createElement('div');
   monitoredWrap.className = 'bv-sidecar-subsection';
   monitoredWrap.setAttribute('data-testid', 'bv-monitored-gates');
@@ -86,7 +113,7 @@ export function renderGatesView(
   if (monitoredGates.length > 0) {
     for (const gate of monitoredGates) {
       const row = document.createElement('div');
-      row.className = 'bv-sidecar-agent-row';
+      row.className = 'bv-compact-item';
       row.textContent = `Monitored gate ${gate.gateId} (${gate.status}${gate.rehydrated ? ', restored' : ''})`;
       monitoredWrap.appendChild(row);
     }
@@ -96,7 +123,7 @@ export function renderGatesView(
     none.textContent = 'No monitored gates recorded.';
     monitoredWrap.appendChild(none);
   }
-  sidecarPanel.appendChild(monitoredWrap);
+  gatesSection.body.appendChild(monitoredWrap);
 
   const hooksWrap = document.createElement('div');
   hooksWrap.className = 'bv-sidecar-subsection';
@@ -105,7 +132,7 @@ export function renderGatesView(
   if (hookEvents.length > 0) {
     for (const hook of hookEvents.slice(-5)) {
       const row = document.createElement('div');
-      row.className = 'bv-sidecar-agent-row';
+      row.className = 'bv-compact-item';
       row.textContent = `Hook ${hook.hookName} | ${hook.status}${hook.gateId ? ` | ${hook.gateId}` : ''}`;
       hooksWrap.appendChild(row);
     }
@@ -115,8 +142,10 @@ export function renderGatesView(
     none.textContent = 'No gate hook runs recorded.';
     hooksWrap.appendChild(none);
   }
-  sidecarPanel.appendChild(hooksWrap);
+  gatesSection.body.appendChild(hooksWrap);
+  sidecarPanel.appendChild(gatesSection.details);
 
+  const workflowsSection = createCollapsible('Workflow Runs');
   const workflowsWrap = document.createElement('div');
   workflowsWrap.className = 'bv-sidecar-subsection';
   workflowsWrap.setAttribute('data-testid', 'bv-workflow-runs');
@@ -124,7 +153,7 @@ export function renderGatesView(
   if (workflowRuns.length > 0) {
     for (const run of workflowRuns.slice(-5)) {
       const row = document.createElement('div');
-      row.className = 'bv-sidecar-agent-row';
+      row.className = 'bv-compact-item';
       row.textContent = `Workflow ${run.beadId} | ${run.trigger} | ${run.runtime} | ${run.status}`;
       workflowsWrap.appendChild(row);
     }
@@ -134,13 +163,117 @@ export function renderGatesView(
     none.textContent = 'No workflow dispatches recorded.';
     workflowsWrap.appendChild(none);
   }
-  sidecarPanel.appendChild(workflowsWrap);
+  workflowsSection.body.appendChild(workflowsWrap);
+  sidecarPanel.appendChild(workflowsSection.details);
+
+  const autonomousSection = createCollapsible('Autonomous Control Plane');
+  autonomousSection.details.setAttribute('data-testid', 'bv-autonomous-panel');
+  const autonomousState = sidecarState?.autonomous;
+
+  if (autonomousState && autonomousState.epicBudgets.length > 0) {
+    for (const budget of autonomousState.epicBudgets) {
+      const row = document.createElement('div');
+      row.className = 'bv-compact-item bv-auto-row';
+      const summary = document.createElement('div');
+      summary.textContent = `${budget.epicId} | $${budget.spentUsd.toFixed(2)} / $${budget.maxCostUsd.toFixed(2)} | retries ${budget.totalRetries}/${budget.maxEpicRetries}${budget.pausedHumanNeeded ? ' | PAUSED' : ''}`;
+      row.appendChild(summary);
+      if (onAutonomousControl) {
+        const actions = document.createElement('div');
+        actions.className = 'bv-auto-actions';
+        const toggleBtn = document.createElement('button');
+        toggleBtn.type = 'button';
+        toggleBtn.className = 'bv-btn bv-btn-sm';
+        if (budget.pausedHumanNeeded) {
+          toggleBtn.textContent = 'Resume';
+          toggleBtn.setAttribute('data-testid', `bv-resume-epic-${budget.epicId}`);
+          toggleBtn.addEventListener('click', () => {
+            onAutonomousControl('resume', budget.epicId, `Resume epic ${budget.epicId} from visualizer UI.`);
+          });
+        } else {
+          toggleBtn.textContent = 'Pause';
+          toggleBtn.setAttribute('data-testid', `bv-pause-epic-${budget.epicId}`);
+          toggleBtn.addEventListener('click', () => {
+            onAutonomousControl('pause', budget.epicId, `Pause epic ${budget.epicId} from visualizer UI.`);
+          });
+        }
+        actions.appendChild(toggleBtn);
+        row.appendChild(actions);
+      }
+      autonomousSection.body.appendChild(row);
+    }
+  }
+
+  if (autonomousState && autonomousState.beads.length > 0) {
+    for (const bead of autonomousState.beads) {
+      const row = document.createElement('div');
+      row.className = 'bv-compact-item bv-auto-row';
+      const summary = document.createElement('div');
+      summary.textContent = `${bead.beadId} | ${bead.state}${bead.role ? ` | ${bead.role}` : ''}${bead.prNumber ? ` | PR #${bead.prNumber}` : ''}`;
+      row.appendChild(summary);
+      if (onAutonomousControl) {
+        const actions = document.createElement('div');
+        actions.className = 'bv-auto-actions';
+        const takeoverBtn = document.createElement('button');
+        takeoverBtn.type = 'button';
+        takeoverBtn.className = 'bv-btn bv-btn-sm';
+        takeoverBtn.textContent = 'Takeover';
+        takeoverBtn.setAttribute('data-testid', `bv-takeover-bead-${bead.beadId}`);
+        takeoverBtn.addEventListener('click', () => {
+          onAutonomousControl('takeover', bead.beadId, `Take over ${bead.beadId} from visualizer UI.`);
+        });
+
+        const disputeBtn = document.createElement('button');
+        disputeBtn.type = 'button';
+        disputeBtn.className = 'bv-btn bv-btn-sm';
+        disputeBtn.textContent = 'Dispute';
+        disputeBtn.setAttribute('data-testid', `bv-dispute-bead-${bead.beadId}`);
+        disputeBtn.addEventListener('click', () => {
+          onAutonomousControl('dispute', bead.beadId, `Dispute ${bead.beadId} from visualizer UI.`);
+        });
+        actions.append(takeoverBtn, disputeBtn);
+        row.appendChild(actions);
+      }
+      autonomousSection.body.appendChild(row);
+    }
+  }
+
+  for (const barrier of autonomousState?.metaBarriers ?? []) {
+    const row = document.createElement('div');
+    row.className = 'bv-compact-item';
+    row.textContent = `Meta barrier ${barrier.barrierId} | ${barrier.epicId} | ${barrier.status}`;
+    autonomousSection.body.appendChild(row);
+  }
+
+  for (const run of autonomousState?.gateScriptRuns ?? []) {
+    const row = document.createElement('div');
+    row.className = 'bv-compact-item';
+    row.textContent = `Gate script ${run.runId} | ${run.gateId} | ${run.status}`;
+    autonomousSection.body.appendChild(row);
+  }
+
+  if (
+    !autonomousState ||
+    (autonomousState.epicBudgets.length === 0 &&
+      autonomousState.beads.length === 0 &&
+      (autonomousState.metaBarriers?.length ?? 0) === 0 &&
+      (autonomousState.gateScriptRuns?.length ?? 0) === 0)
+  ) {
+    const none = document.createElement('div');
+    none.className = 'bv-muted-label';
+    none.textContent = 'No autonomous sidecar records reported.';
+    autonomousSection.body.appendChild(none);
+  }
+  sidecarPanel.appendChild(autonomousSection.details);
 
   if (onSpawnAgent) {
+    const dispatchSection = createCollapsible('Quick Dispatch');
     const form = document.createElement('form');
     form.className = 'bv-spawn-form';
     const defaultBeadId =
       selectedId ?? snapshot.issues.find((item) => item.issue_type === 'task')?.id ?? 'bv-task-inspector';
+
+    const topRow = document.createElement('div');
+    topRow.className = 'bv-form-row-2';
 
     const beadInput = document.createElement('input');
     beadInput.type = 'text';
@@ -150,15 +283,17 @@ export function renderGatesView(
     beadInput.setAttribute('data-testid', 'sidecar-spawn-bead');
 
     const runtimeSelect = document.createElement('select');
+    runtimeSelect.id = 'sidecar-spawn-runtime';
     runtimeSelect.className = 'bv-select';
     runtimeSelect.setAttribute('aria-label', 'Worker Runtime');
     runtimeSelect.setAttribute('data-testid', 'sidecar-spawn-runtime');
-    for (const rt of ['desktop', 'agy'] as const) {
+    for (const rt of ['desktop', 'agy', 'opencode'] as const) {
       const opt = document.createElement('option');
       opt.value = rt;
       opt.textContent = rt;
       runtimeSelect.appendChild(opt);
     }
+    topRow.append(beadInput, runtimeSelect);
 
     const promptInput = document.createElement('input');
     promptInput.type = 'text';
@@ -166,6 +301,9 @@ export function renderGatesView(
     promptInput.value = 'Run task verification for assigned bead.';
     promptInput.setAttribute('aria-label', 'Worker Prompt');
     promptInput.setAttribute('data-testid', 'sidecar-spawn-prompt');
+
+    const actionsRow = document.createElement('div');
+    actionsRow.className = 'bv-form-actions';
 
     const spawnBtn = document.createElement('button');
     spawnBtn.type = 'submit';
@@ -176,14 +314,14 @@ export function renderGatesView(
     form.addEventListener('submit', (event) => {
       event.preventDefault();
       const beadId = beadInput.value.trim();
-      const runtime = runtimeSelect.value === 'agy' ? 'agy' : 'desktop';
+      const runtime = parseRuntimeValue(runtimeSelect.value);
       const prompt = promptInput.value.trim();
       if (beadId && prompt) {
         onSpawnAgent(beadId, runtime, prompt);
       }
     });
 
-    form.append(beadInput, runtimeSelect, promptInput, spawnBtn);
+    actionsRow.appendChild(spawnBtn);
     if (onDriveEpic) {
       const driveBtn = document.createElement('button');
       driveBtn.type = 'button';
@@ -192,15 +330,17 @@ export function renderGatesView(
       driveBtn.setAttribute('data-testid', 'sidecar-drive-epic-btn');
       driveBtn.addEventListener('click', () => {
         const epicId = beadInput.value.trim();
-        const runtime = runtimeSelect.value === 'agy' ? 'agy' : 'desktop';
+        const runtime = parseRuntimeValue(runtimeSelect.value);
         const prompt = promptInput.value.trim();
         if (epicId) {
           onDriveEpic(epicId, runtime, prompt);
         }
       });
-      form.appendChild(driveBtn);
+      actionsRow.appendChild(driveBtn);
     }
-    sidecarPanel.appendChild(form);
+    form.append(topRow, promptInput, actionsRow);
+    dispatchSection.body.appendChild(form);
+    sidecarPanel.appendChild(dispatchSection.details);
   }
 
   container.appendChild(sidecarPanel);

@@ -29,6 +29,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Install Python dependencies
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install --upgrade pip
+          .venv/bin/pip install -e ".[dev]"
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - name: Read pinned Beads and Dolt versions
         run: |
           BD_VERSION=$(tr -d '[:space:]' < .beads/version.txt)
@@ -57,6 +63,13 @@ jobs:
             rm -rf /tmp/dolt-dl
           fi
           echo "$HOME/.local/beads-ci-bin" >> "$GITHUB_PATH"
+      - name: Cache Beads Dolt database
+        uses: actions/cache@v4
+        with:
+          path: .beads/dolt/bv
+          key: beads-dolt-bv-${{ env.DOLT_VERSION }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            beads-dolt-bv-${{ env.DOLT_VERSION }}-
       - name: Bootstrap Beads Dolt server
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -66,9 +79,18 @@ jobs:
           dolt config --global --add user.name "ci-bot"
           dolt config --global --add user.email "ci@example.test"
           mkdir -p .beads/dolt
-          if ! dolt clone "git+https://github.com/${GITHUB_REPOSITORY}" .beads/dolt/bv; then
-            echo "Dolt remote ref not ready yet; skipping gate monitor."
-            exit 0
+          if [ -d .beads/dolt/bv/.dolt ]; then
+            if ! (cd .beads/dolt/bv && dolt pull); then
+              echo "Cached Dolt pull failed; falling back to fresh dolt clone."
+              rm -rf .beads/dolt/bv
+              dolt clone "git+https://github.com/${GITHUB_REPOSITORY}" .beads/dolt/bv || true
+            fi
+          else
+            rm -rf .beads/dolt/bv
+            dolt clone "git+https://github.com/${GITHUB_REPOSITORY}" .beads/dolt/bv || true
+          fi
+          if [ ! -d .beads/dolt/bv/.dolt ]; then
+            bd init --prefix bv --non-interactive --server --server-port 3307 --init-if-missing
           fi
           printf "%s" "${BD_VERSION}" > .beads/.local_version
           nohup dolt sql-server --host 127.0.0.1 --port 3307 --data-dir .beads/dolt --loglevel warning > .beads/dolt-server.log 2>&1 &
@@ -90,13 +112,159 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          PR_HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
         run: |
-          if [ ! -d .beads/dolt/bv/.dolt ]; then
-            echo "Dolt directory absent; skipping gate evaluation."
+          target_branch=""
+          if [ "$EVENT_NAME" = "workflow_run" ]; then
+            target_branch="$WORKFLOW_RUN_BRANCH"
+          elif [ "$EVENT_NAME" = "pull_request" ] || [ "$EVENT_NAME" = "pull_request_review" ]; then
+            target_branch="$PR_HEAD_BRANCH"
+          fi
+          if [ -n "$target_branch" ] && [ "$target_branch" != "main" ]; then
+            bd gate discover --branch "$target_branch"
+          fi
+          bd gate discover
+          bd gate check --escalate
+      - name: Extract CI failure blocker
+        if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'failure'
+        env:
+          BD_NO_HOOKS: "1"
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          target_bead=$(python -c '
+          import json, os, re, subprocess
+          run_id = os.environ.get("RUN_ID", "").strip()
+          head_branch = os.environ.get("HEAD_BRANCH", "").strip()
+
+          def run_cmd(cmd):
+              return subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=30)
+
+          def bead_exists(candidate):
+              if not candidate:
+                  return False
+              return run_cmd(["bd", "show", candidate, "--json"]).returncode == 0
+
+          gates_proc = run_cmd(["bd", "gate", "list", "--json"])
+          if gates_proc.returncode == 0 and gates_proc.stdout.strip():
+              try:
+                  gates = json.loads(gates_proc.stdout)
+              except json.JSONDecodeError:
+                  gates = []
+              if isinstance(gates, list):
+                  for gate in gates:
+                      if isinstance(gate, dict) and str(gate.get("await_id", "")).strip() == run_id:
+                          gate_id = str(gate.get("id", "")).strip()
+                          if gate_id:
+                              print(gate_id)
+                              raise SystemExit(0)
+
+          if head_branch.startswith("bead/"):
+              candidate = head_branch.removeprefix("bead/").strip()
+              if bead_exists(candidate):
+                  print(candidate)
+                  raise SystemExit(0)
+
+          if head_branch:
+              pr_proc = run_cmd(["gh", "pr", "list", "--head", head_branch, "--state", "open", "--json", "body"])
+              if pr_proc.returncode == 0 and pr_proc.stdout.strip():
+                  try:
+                      prs = json.loads(pr_proc.stdout)
+                  except json.JSONDecodeError:
+                      prs = []
+                  if isinstance(prs, list):
+                      for pr in prs:
+                          if isinstance(pr, dict):
+                              match = re.search(r"Beads-Issue:\s*([A-Za-z0-9][A-Za-z0-9._-]*)", str(pr.get("body") or ""))
+                              if match and bead_exists(match.group(1)):
+                                  print(match.group(1))
+                                  raise SystemExit(0)
+          ')
+          if [ -z "$target_bead" ]; then
+            echo "No waiting gate or PR Bead found for failed CI run ${RUN_ID}; skipping blocker extraction."
             exit 0
           fi
-          bd gate discover || true
-          bd gate check --escalate || true
+          python -m tools.beads_lifecycle extract-ci-failure --run-id "${RUN_ID}" --target-bead "${target_bead}"
+      - name: Extract review changes blocker
+        if: github.event_name == 'pull_request_review' && github.event.review.state == 'changes_requested'
+        env:
+          BD_NO_HOOKS: "1"
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          target_bead=$(python -c '
+          import json, os, re, subprocess
+          pr_number = os.environ.get("PR_NUMBER", "").strip()
+          head_branch = os.environ.get("PR_HEAD_BRANCH", "").strip()
+          pr_body = os.environ.get("PR_BODY", "")
+
+          def run_cmd(cmd):
+              return subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=30)
+
+          def bead_exists(candidate):
+              if not candidate:
+                  return False
+              return run_cmd(["bd", "show", candidate, "--json"]).returncode == 0
+
+          gates_proc = run_cmd(["bd", "gate", "list", "--json"])
+          if gates_proc.returncode == 0 and gates_proc.stdout.strip():
+              try:
+                  gates = json.loads(gates_proc.stdout)
+              except json.JSONDecodeError:
+                  gates = []
+              if isinstance(gates, list):
+                  for gate in gates:
+                      if isinstance(gate, dict) and str(gate.get("await_id", "")).strip() == pr_number:
+                          gate_id = str(gate.get("id", "")).strip()
+                          if gate_id:
+                              print(gate_id)
+                              raise SystemExit(0)
+
+          if head_branch.startswith("bead/"):
+              candidate = head_branch.removeprefix("bead/").strip()
+              if bead_exists(candidate):
+                  print(candidate)
+                  raise SystemExit(0)
+
+          body_match = re.search(r"Beads-Issue:\s*([A-Za-z0-9][A-Za-z0-9._-]*)", pr_body)
+          if body_match and bead_exists(body_match.group(1)):
+              print(body_match.group(1))
+              raise SystemExit(0)
+
+          if pr_number:
+              pr_proc = run_cmd(["gh", "pr", "view", pr_number, "--json", "commits"])
+              if pr_proc.returncode == 0 and pr_proc.stdout.strip():
+                  try:
+                      pr_data = json.loads(pr_proc.stdout)
+                  except json.JSONDecodeError:
+                      pr_data = {}
+                  commits = pr_data.get("commits", []) if isinstance(pr_data, dict) else []
+                  for commit in commits:
+                      if isinstance(commit, dict):
+                          text = "\n".join([
+                              str(commit.get("messageHeadline") or ""),
+                              str(commit.get("messageBody") or ""),
+                          ])
+                          match = re.search(r"Beads-Issue:\s*([A-Za-z0-9][A-Za-z0-9._-]*)", text)
+                          if match and bead_exists(match.group(1)):
+                              print(match.group(1))
+                              raise SystemExit(0)
+          ')
+          if [ -z "$target_bead" ]; then
+            echo "No waiting gate or PR Bead found for PR #${PR_NUMBER}; skipping review blocker extraction."
+            exit 0
+          fi
+          python -m tools.beads_lifecycle extract-review-changes --pr "${PR_NUMBER}" --target-bead "${target_bead}"
+      - name: Pull and push Beads Dolt state
+        if: github.event.pull_request.head.repo.full_name == github.repository || github.event_name == 'workflow_run'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
           bd dolt pull || true
           bd dolt push || true
       - name: Stop Beads Dolt server

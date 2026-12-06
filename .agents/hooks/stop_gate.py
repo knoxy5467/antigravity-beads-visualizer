@@ -54,7 +54,17 @@ def evaluate_stop(payload: dict[str, Any], repo_root: Path = REPO_ROOT) -> dict[
         ln for ln in get_git_status_porcelain(repo_root) if not is_exempt_path(_porcelain_path(ln), repo_root=repo_root)
     ]
     if dirty:
-        reachable, active, _err = get_in_progress_beads(repo_root)
+        dirty_paths = [_porcelain_path(ln).replace("\\", "/") for ln in dirty]
+        ui_dirty = [
+            p
+            for p in dirty_paths
+            if p.startswith("src/ui/") and Path(p).suffix.lower() in {".ts", ".html", ".css"}
+        ]
+        e2e_dirty = [p for p in dirty_paths if p.startswith("tests/e2e/")]
+        if ui_dirty and not e2e_dirty:
+            violations.append("Update or add a Playwright E2E test in tests/e2e/ for UI changes under src/ui/.")
+
+        reachable, active, _err = get_in_progress_beads(repo_root, use_cache=False)
         if reachable and active and all(not str(b.get("notes") or "").strip() for b in active):
             violations.append("Record six-key notes on your active bead or close it before stopping.")
 

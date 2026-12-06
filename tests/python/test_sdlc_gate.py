@@ -108,3 +108,19 @@ def test_check_language_policy_blocks_non_ts_project_files(tmp_path: Path) -> No
     res = check_language_policy(tmp_path)
     assert res["ok"] is False
     assert "src/legacy.mjs" in res["detail"]
+
+
+def test_evaluate_tdd_gate_requires_playwright_e2e_for_ui_changes() -> None:
+    """Verify src/ui/ changes require a Playwright spec in tests/e2e/."""
+    res_fail = evaluate_tdd_gate(
+        ["src/ui/styles.css", "tests/unit/graph.test.ts"],
+        pr_body="Beads-Issue: bv-ui-1",
+    )
+    assert res_fail["ok"] is False
+    assert "tests/e2e/" in res_fail["detail"]
+
+    res_pass = evaluate_tdd_gate(
+        ["src/ui/styles.css", "tests/e2e/visualizer.spec.ts"],
+        pr_body="Beads-Issue: bv-ui-1",
+    )
+    assert res_pass["ok"] is True

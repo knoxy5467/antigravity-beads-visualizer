@@ -13,6 +13,8 @@
 // seeded_questions:
 //   - "How does board.ts classify and group issues across the four workflow lanes?"
 //   - "src/ui/views/board.ts renderBoardView"
+// extras:
+//   code_hash: 3475d9a74b82a9e1
 // @scry.entry.end
 
 import { listHierarchyScopeOptions, type BeadIssue, type BeadSnapshot } from '../../core/graph.js';

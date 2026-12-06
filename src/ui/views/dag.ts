@@ -13,6 +13,8 @@
 // seeded_questions:
 //   - "How does dag.ts render directed edges and neighbor highlights in SVG?"
 //   - "src/ui/views/dag.ts renderDagView"
+// extras:
+//   code_hash: 13ab510ee3e06741
 // @scry.entry.end
 
 import {

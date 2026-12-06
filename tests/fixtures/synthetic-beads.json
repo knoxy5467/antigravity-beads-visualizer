@@ -222,6 +222,74 @@
         "startedAt": "2026-11-26T11:50:00Z",
         "updatedAt": "2026-11-26T11:58:00Z"
       }
-    ]
+    ],
+    "autonomous": {
+      "beads": [
+        {
+          "beadId": "bv-task-inspector",
+          "workspacePath": "/synthetic/workspace/beads-demo",
+          "state": "RUNNING_WORKER",
+          "role": "green",
+          "allowedFiles": ["src/ui/views/inspector.ts"],
+          "retryCount": 0,
+          "maxRetries": 3,
+          "reviewRejects": 0,
+          "updatedAt": "2026-11-26T12:00:00Z"
+        },
+        {
+          "beadId": "bv-task-gate-check",
+          "workspacePath": "/synthetic/workspace/beads-demo",
+          "state": "AWAITING_CI",
+          "role": "review",
+          "allowedFiles": ["src/ui/views/gates.ts"],
+          "retryCount": 1,
+          "maxRetries": 3,
+          "reviewRejects": 0,
+          "prNumber": 42,
+          "updatedAt": "2026-11-26T12:01:00Z"
+        }
+      ],
+      "epicBudgets": [
+        {
+          "epicId": "bv-meta-demo",
+          "spentUsd": 1.25,
+          "maxCostUsd": 5,
+          "totalRetries": 1,
+          "maxEpicRetries": 6,
+          "pausedHumanNeeded": false
+        }
+      ],
+      "activeLocks": [
+        {
+          "beadId": "bv-task-inspector",
+          "patterns": ["src/ui/views/inspector.ts"]
+        }
+      ],
+      "metaBarriers": [
+        {
+          "barrierId": "bv-meta-barrier-1",
+          "epicId": "bv-meta-demo",
+          "triggerReason": "sub_epic_complete",
+          "closedLeafIds": ["bv-task-ready-polish"],
+          "status": "open",
+          "createdAt": "2026-11-26T12:00:00Z"
+        }
+      ],
+      "gateScriptRuns": [
+        {
+          "runId": "gate-run-syn-1",
+          "workspacePath": "/synthetic/workspace/beads-demo",
+          "gateId": "bv-task-gate-check",
+          "command": "npm run typecheck",
+          "cwd": "/synthetic/workspace/beads-demo",
+          "expectedExitCode": 0,
+          "pid": 9002,
+          "status": "running",
+          "exitCode": null,
+          "startedAt": "2026-11-26T12:00:30Z",
+          "updatedAt": "2026-11-26T12:01:00Z"
+        }
+      ]
+    }
   }
 }

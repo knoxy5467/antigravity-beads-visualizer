@@ -13,6 +13,8 @@
 // seeded_questions:
 //   - "How does SidecarStateStore persist state.json and drain commands.jsonl?"
 //   - "sidecars/beads-gatekeeper/state-store.ts SidecarStateStore"
+// extras:
+//   code_hash: 327aeb35342a473c
 // @scry.entry.end
 
 import { existsSync } from 'node:fs';
@@ -82,6 +84,10 @@ export class SidecarStateStore {
         hookEvents: Array.isArray(parsed.hookEvents) ? parsed.hookEvents : [],
         workflowRuns: Array.isArray(parsed.workflowRuns) ? parsed.workflowRuns : [],
         notifiedKeys: Array.isArray(parsed.notifiedKeys) ? parsed.notifiedKeys : [],
+        autonomous:
+          parsed.autonomous && typeof parsed.autonomous === 'object'
+            ? parsed.autonomous
+            : undefined,
       };
     } catch {
       return { ...EMPTY_STATE };

@@ -13,6 +13,8 @@
 // seeded_questions:
 //   - "How does inspector.ts render six-key notes and clickable dependency jump links?"
 //   - "src/ui/views/inspector.ts renderInspector"
+// extras:
+//   code_hash: 033725941c5e1c72
 // @scry.entry.end
 
 import type { BeadComment, BeadIssue, BeadSnapshot } from '../../core/graph.js';
@@ -50,11 +52,20 @@ export function renderInspector(
   heading.textContent = `${issue.id} - ${issue.title}`;
   bodyEl.appendChild(heading);
 
-  appendField(
-    bodyEl,
-    'Status',
-    `${issue.status ?? 'open'} | Priority: P${issue.priority ?? 2} | Type: ${issue.issue_type ?? 'task'} | Assignee: ${issue.assignee || 'unassigned'}`
-  );
+  const pills = document.createElement('div');
+  pills.className = 'bv-meta-pills';
+  for (const label of [
+    issue.status ?? 'open',
+    `P${issue.priority ?? 2}`,
+    issue.issue_type ?? 'task',
+    issue.assignee || 'unassigned',
+  ]) {
+    const pill = document.createElement('span');
+    pill.className = 'bv-badge';
+    pill.textContent = label;
+    pills.appendChild(pill);
+  }
+  bodyEl.appendChild(pills);
   appendField(bodyEl, 'Description', issue.description || 'No description.');
   appendField(bodyEl, 'Acceptance', issue.acceptance_criteria || issue.acceptance || 'None');
 
@@ -92,7 +103,7 @@ export function renderInspector(
   ];
   for (const [label, value] of noteRows) {
     const cell = document.createElement('div');
-    cell.className = 'bv-note-cell';
+    cell.className = value ? 'bv-note-cell' : 'bv-note-cell is-empty';
     const keyEl = document.createElement('span');
     keyEl.className = 'bv-note-key';
     keyEl.textContent = label;
@@ -130,10 +141,12 @@ export function renderInspector(
     bodyEl.appendChild(depWrap);
   }
 
-  const commentsTitle = document.createElement('h4');
-  commentsTitle.className = 'bv-section-title';
-  commentsTitle.textContent = 'Comments';
-  bodyEl.appendChild(commentsTitle);
+  const commentsDetails = document.createElement('details');
+  commentsDetails.open = true;
+  commentsDetails.className = 'bv-collapsible';
+  const commentsSummary = document.createElement('summary');
+  commentsSummary.textContent = `Comments (${comments.length})`;
+  commentsDetails.appendChild(commentsSummary);
 
   const list = document.createElement('ul');
   list.className = 'bv-comments-list';
@@ -150,7 +163,8 @@ export function renderInspector(
       list.appendChild(li);
     }
   }
-  bodyEl.appendChild(list);
+  commentsDetails.appendChild(list);
+  bodyEl.appendChild(commentsDetails);
 
   const actionRow = document.createElement('div');
   actionRow.className = 'bv-inspector-actions';

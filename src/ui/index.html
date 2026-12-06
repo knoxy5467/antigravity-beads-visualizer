@@ -8,57 +8,63 @@
 </head>
 <body>
   <header class="bv-header">
-    <div class="bv-header-left">
-      <h1 data-testid="bv-title">Beads Visualizer</h1>
-      <span class="bv-env-banner" data-testid="bv-env-banner">Live Mode</span>
-      <span class="bv-badge" data-testid="bv-workspace-badge">loading...</span>
-      <select id="workspace-select" class="bv-select bv-select-sm" data-testid="bv-workspace-select" aria-label="Workspace selector"></select>
+    <div class="bv-header-top">
+      <div class="bv-header-brand">
+        <h1 data-testid="bv-title">Beads Visualizer</h1>
+        <span class="bv-env-banner" data-testid="bv-env-banner">Live Mode</span>
+      </div>
+      <div class="bv-header-right">
+        <label class="bv-checkbox-label">
+          <input id="auto-poll-toggle" type="checkbox" checked data-testid="auto-poll-toggle" />
+          <span>Auto</span>
+        </label>
+        <button id="refresh-btn" class="bv-btn bv-btn-sm" type="button" data-testid="refresh-btn">Refresh</button>
+      </div>
     </div>
-    <div class="bv-header-right">
-      <label class="bv-checkbox-label">
-        <input id="auto-poll-toggle" type="checkbox" checked data-testid="auto-poll-toggle" />
-        <span>Auto-Poll</span>
-      </label>
-      <button id="refresh-btn" class="bv-btn" type="button" data-testid="refresh-btn">Refresh</button>
+    <div class="bv-header-workspace">
+      <select id="workspace-select" class="bv-select bv-select-sm" data-testid="bv-workspace-select" aria-label="Workspace selector"></select>
+      <span class="bv-badge bv-workspace-path" data-testid="bv-workspace-badge">loading...</span>
     </div>
   </header>
 
   <nav class="bv-tabs" aria-label="Visualizer views">
-    <button id="tab-tree" class="bv-tab is-active" type="button" data-testid="tab-tree">Epic Tree</button>
-    <button id="tab-dag" class="bv-tab" type="button" data-testid="tab-dag">Dependency DAG</button>
-    <button id="tab-board" class="bv-tab" type="button" data-testid="tab-board">Workflow Board</button>
-    <button id="tab-gates" class="bv-tab" type="button" data-testid="tab-gates">Gates &amp; Approvals</button>
+    <button id="tab-tree" class="bv-tab is-active" type="button" data-testid="tab-tree">Tree</button>
+    <button id="tab-dag" class="bv-tab" type="button" data-testid="tab-dag">DAG</button>
+    <button id="tab-board" class="bv-tab" type="button" data-testid="tab-board">Board</button>
+    <button id="tab-gates" class="bv-tab" type="button" data-testid="tab-gates">Gates</button>
   </nav>
 
   <main class="bv-layout">
     <section class="bv-main-panel">
       <div id="tree-toolbar" class="bv-subtoolbar">
         <input id="search-input" class="bv-input" type="search" placeholder="Search id, title, or assignee..." data-testid="bv-search-input" />
-        <div id="status-filter" class="bv-filter-group bv-status-group" role="group" aria-label="Status filter" data-testid="bv-status-filter">
-          <label class="bv-checkbox-label">
-            <input type="checkbox" value="open" checked data-testid="tree-status-open" />
-            <span>Open</span>
-          </label>
-          <label class="bv-checkbox-label">
-            <input type="checkbox" value="in_progress" checked data-testid="tree-status-in_progress" />
-            <span>In Progress</span>
-          </label>
-          <label class="bv-checkbox-label">
-            <input type="checkbox" value="blocked" checked data-testid="tree-status-blocked" />
-            <span>Blocked</span>
-          </label>
-          <label class="bv-checkbox-label">
-            <input type="checkbox" value="closed" checked data-testid="tree-status-closed" />
-            <span>Closed</span>
-          </label>
+        <div class="bv-filter-row">
+          <div id="status-filter" class="bv-filter-group bv-status-group" role="group" aria-label="Status filter" data-testid="bv-status-filter">
+            <label class="bv-checkbox-label">
+              <input type="checkbox" value="open" checked data-testid="tree-status-open" />
+              <span>Open</span>
+            </label>
+            <label class="bv-checkbox-label">
+              <input type="checkbox" value="in_progress" checked data-testid="tree-status-in_progress" />
+              <span>In Progress</span>
+            </label>
+            <label class="bv-checkbox-label">
+              <input type="checkbox" value="blocked" checked data-testid="tree-status-blocked" />
+              <span>Blocked</span>
+            </label>
+            <label class="bv-checkbox-label">
+              <input type="checkbox" value="closed" checked data-testid="tree-status-closed" />
+              <span>Closed</span>
+            </label>
+          </div>
+          <select id="priority-filter" class="bv-select" data-testid="bv-priority-filter" aria-label="Priority filter">
+            <option value="all">All Priorities</option>
+            <option value="0">P0</option>
+            <option value="1">P1</option>
+            <option value="2">P2</option>
+            <option value="3">P3</option>
+          </select>
         </div>
-        <select id="priority-filter" class="bv-select" data-testid="bv-priority-filter" aria-label="Priority filter">
-          <option value="all">All Priorities</option>
-          <option value="0">P0</option>
-          <option value="1">P1</option>
-          <option value="2">P2</option>
-          <option value="3">P3</option>
-        </select>
       </div>
 
       <div id="view-tree" class="bv-view-panel" data-testid="bv-epic-tree"></div>
@@ -71,9 +77,14 @@
       <h2>Issue Inspector</h2>
       <div id="inspector-body" class="bv-inspector-empty">Select an epic or task to inspect details.</div>
       <div class="bv-quote-box">
-        <button id="quote-btn" class="bv-btn bv-btn-primary" type="button" data-testid="bv-quote-btn" disabled>
-          Prepare Quote Pill
-        </button>
+        <div class="bv-quote-controls">
+          <button id="quote-btn" class="bv-btn bv-btn-primary bv-btn-sm" type="button" data-testid="bv-quote-btn" disabled>
+            Quote Issue
+          </button>
+          <button id="quote-clear-btn" class="bv-btn bv-btn-sm is-hidden" type="button" data-testid="bv-quote-clear-btn">
+            Clear Quote
+          </button>
+        </div>
         <pre id="quote-preview" class="bv-quote-preview" data-testid="bv-quote-preview"></pre>
         <div id="action-status" class="bv-action-status" data-testid="bv-action-status"></div>
       </div>

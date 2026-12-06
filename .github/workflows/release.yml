@@ -1,0 +1,89 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag name (for example v0.1.0-alpha.1)"
+        required: true
+        default: "v0.1.0-alpha.1"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - name: Install Python, Node, and Playwright dependencies
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install --upgrade pip
+          .venv/bin/pip install -e ".[dev]"
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Run Python lint and tests
+        run: |
+          ruff check tools/ tests/python/ .agents/hooks/
+          python -m pytest tests/python/
+      - name: Build and test plugin and unit suite
+        run: |
+          npm run typecheck
+          npm run build:plugin
+          npm run test:unit
+      - name: Run Playwright E2E suite in synthetic mode
+        env:
+          BEADS_TEST_ENV: synthetic
+          BEADS_FIXTURE_PATH: tests/fixtures/synthetic-beads.json
+        run: npm run test:e2e
+      - name: Verify Scry blocks and code hashes
+        run: python -m tools.scry_symbol_guard verify-all
+      - name: Verify zero PII in docs and synthetic UI artifacts
+        run: python -m tools.pii_guard tests/fixtures/ docs/ wiki/ README.md CONTRIBUTING.md test-results/
+      - name: Package plugin release archives
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.release_tag }}"
+          fi
+          IS_PRERELEASE="false"
+          case "$TAG" in
+            *-*) IS_PRERELEASE="true" ;;
+          esac
+          mkdir -p release-artifacts
+          tar -czf "release-artifacts/beads-visualizer-plugin-${TAG}.tar.gz" -C dist/plugin .
+          (cd dist/plugin && zip -r "../../release-artifacts/beads-visualizer-plugin-${TAG}.zip" .)
+          (cd release-artifacts && sha256sum * > SHA256SUMS.txt)
+          echo "RELEASE_TAG=${TAG}" >> "$GITHUB_ENV"
+          echo "IS_PRERELEASE=${IS_PRERELEASE}" >> "$GITHUB_ENV"
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: "Beads Visualizer ${{ env.RELEASE_TAG }}"
+          prerelease: ${{ env.IS_PRERELEASE == 'true' }}
+          generate_release_notes: true
+          body: |
+            Alpha pre-release of Antigravity Beads Visualizer (`${{ env.RELEASE_TAG }}`).
+
+            - Documentation: https://github.com/${{ github.repository }}/wiki
+            - Install: extract `beads-visualizer-plugin-${{ env.RELEASE_TAG }}.tar.gz` or `.zip` into `~/.gemini/config/plugins/beads-visualizer/` or run `npm run install:plugin` from source.
+          files: |
+            release-artifacts/*.tar.gz
+            release-artifacts/*.zip
+            release-artifacts/SHA256SUMS.txt

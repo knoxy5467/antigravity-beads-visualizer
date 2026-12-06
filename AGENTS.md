@@ -13,6 +13,7 @@ Hard invariants:
 - Never run `bd edit`. Always pass `--yes` to `bd doctor --fix` or `bd doctor --clean`.
 - Never push directly to `main`. Every change enters `main` through a pull request with one `Beads-Issue: <id>`.
 - Follow strict TDD: write failing tests before production code.
+- Enforce Playwright UI TDD: every change under `src/ui/` must start with a failing Playwright E2E test in `tests/e2e/*.spec.ts` (including `380x900` narrow sidebar verification) under `BEADS_TEST_ENV=synthetic`. Both `.agents/hooks/stop_gate.py` and `tools/sdlc_gate.py` (`pr-gate`) enforce this rule.
 - Use strict TypeScript (`.ts`) for all project code and project tests (`src/`, `sidecars/`, `tests/unit/`, `tests/e2e/`). Restrict Python strictly to hooks (`.agents/hooks/`, `.beads/hooks/`, `tools/`, `tests/python/`).
 - Include synthetic test-environment screenshots or videos in `## UI Evidence` on every UI pull request.
 - Verify zero local PII with `python -m tools.pii_guard` before every commit and pull request.

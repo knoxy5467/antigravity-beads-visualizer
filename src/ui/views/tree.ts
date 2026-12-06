@@ -13,6 +13,8 @@
 // seeded_questions:
 //   - "How does tree.ts filter nested nodes while preserving matching descendants?"
 //   - "src/ui/views/tree.ts renderEpicTreeView"
+// extras:
+//   code_hash: 35c8358edbaa9de4
 // @scry.entry.end
 
 import {
@@ -32,7 +34,8 @@ function renderNodeElement(
   selectedId: string | null,
   collapsedIds: Set<string>,
   onSelect: (issue: BeadIssue) => void,
-  onToggleCollapse: (id: string) => void
+  onToggleCollapse: (id: string) => void,
+  onQuickQuote?: (anchor: HTMLElement, issue: BeadIssue) => void
 ): HTMLDivElement {
   const wrapper = document.createElement('div');
   wrapper.className = 'bv-node';
@@ -90,13 +93,28 @@ function renderNodeElement(
   progressFill.style.width = `${pct}%`;
   progressTrack.appendChild(progressFill);
 
-  const rightCol = document.createElement('span');
-  rightCol.className = 'bv-node-meta-col';
-  rightCol.append(meta, progressTrack);
+  const bottomRow = document.createElement('span');
+  bottomRow.className = 'bv-node-bottom';
+  bottomRow.append(meta, progressTrack);
 
-  btn.append(labelWrap, rightCol);
+  btn.append(labelWrap, bottomRow);
   btn.addEventListener('click', () => onSelect(node));
   row.appendChild(btn);
+
+  if (onQuickQuote) {
+    const quoteTrigger = document.createElement('button');
+    quoteTrigger.type = 'button';
+    quoteTrigger.className = 'bv-btn bv-btn-sm bv-quick-quote-btn';
+    quoteTrigger.textContent = 'Quote';
+    quoteTrigger.setAttribute('data-testid', `quote-element-${node.id}`);
+    quoteTrigger.setAttribute('aria-label', `Quote or ask about ${node.id}`);
+    quoteTrigger.addEventListener('click', (event) => {
+      event.stopPropagation();
+      onQuickQuote(quoteTrigger, node);
+    });
+    row.appendChild(quoteTrigger);
+  }
+
   wrapper.appendChild(row);
 
   if (hasChildren && !isCollapsed) {
@@ -104,7 +122,7 @@ function renderNodeElement(
     childrenWrap.className = 'bv-node-children';
     for (const child of node.children) {
       childrenWrap.appendChild(
-        renderNodeElement(child, selectedId, collapsedIds, onSelect, onToggleCollapse)
+        renderNodeElement(child, selectedId, collapsedIds, onSelect, onToggleCollapse, onQuickQuote)
       );
     }
     wrapper.appendChild(childrenWrap);
@@ -123,7 +141,8 @@ export function renderEpicTreeView(
   collapsedIds: Set<string>,
   filters: TreeFilterState,
   onSelect: (issue: BeadIssue) => void,
-  onToggleCollapse: (id: string) => void
+  onToggleCollapse: (id: string) => void,
+  onQuickQuote?: (anchor: HTMLElement, issue: BeadIssue) => void
 ): void {
   container.replaceChildren();
   const roots = filterEpicTree(snapshot.issues, filters);
@@ -138,7 +157,7 @@ export function renderEpicTreeView(
 
   for (const root of roots) {
     container.appendChild(
-      renderNodeElement(root, selectedId, collapsedIds, onSelect, onToggleCollapse)
+      renderNodeElement(root, selectedId, collapsedIds, onSelect, onToggleCollapse, onQuickQuote)
     );
   }
 }

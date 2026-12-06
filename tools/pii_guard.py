@@ -13,6 +13,8 @@
 # seeded_questions:
 #   - "How do we verify that screenshots and fixtures contain no local PII?"
 #   - "tools.pii_guard scan"
+# extras:
+#   code_hash: 7775550823a71365
 # @scry.entry.end
 """Scan fixtures, docs, PR text, and Playwright outputs for local PII leaks."""
 

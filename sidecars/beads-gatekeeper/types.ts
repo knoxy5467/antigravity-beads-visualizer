@@ -13,6 +13,8 @@
 // seeded_questions:
 //   - "What TypeScript interfaces define the Beads Gatekeeper sidecar state and commands?"
 //   - "sidecars/beads-gatekeeper/types.ts SidecarStateSnapshot"
+// extras:
+//   code_hash: 64f3ead143f40490
 // @scry.entry.end
 
 export interface OptInWorkspaceConfig {
@@ -100,7 +102,7 @@ export interface GateMonitorState {
   lastError?: string;
 }
 
-export type ManagedAgentRuntime = 'desktop' | 'agy';
+export type ManagedAgentRuntime = 'desktop' | 'agy' | 'opencode';
 
 export type ManagedAgentStatus =
   | 'running'
@@ -134,7 +136,190 @@ export interface SidecarStateSnapshot {
   hookEvents?: GateHookEvent[];
   workflowRuns?: WorkflowDispatchRecord[];
   notifiedKeys?: string[];
+  autonomous?: AutonomousSidecarState;
 }
+
+export type BeadRoleType =
+  | 'architect'
+  | 'expansion'
+  | 'red'
+  | 'green'
+  | 'review'
+  | 'meta';
+
+export type BeadLifecycleState =
+  | 'BLOCKED'
+  | 'READY'
+  | 'CLAIMED_WORKTREE'
+  | 'RUNNING_WORKER'
+  | 'DETERMINISTIC_GATE'
+  | 'COLD_REVIEW_GATE'
+  | 'AWAITING_CI'
+  | 'MERGE_AND_CLOSE'
+  | 'NEEDS_ESCALATION'
+  | 'PAUSED_HUMAN_NEEDED'
+  | 'DISPUTED';
+
+export interface BeadContract {
+  beadId: string;
+  epicId: string;
+  role: BeadRoleType;
+  allowedFiles: string[];
+  verifyCmd?: string;
+  maxRetries: number;
+  maxReviewRejects: number;
+}
+
+export interface ReviewDefect {
+  file: string;
+  line?: number;
+  message: string;
+}
+
+export interface ReviewVerdict {
+  verdict: 'PASS' | 'REJECT';
+  defects: ReviewDefect[];
+  summary?: string;
+}
+
+export interface BeadExecutionRecord {
+  beadId: string;
+  epicId: string;
+  role: BeadRoleType;
+  state: BeadLifecycleState;
+  allowedFiles: string[];
+  verifyCmd?: string;
+  worktreePath?: string;
+  branchName?: string;
+  retryCount: number;
+  maxRetries: number;
+  reviewRejects: number;
+  maxReviewRejects: number;
+  lastStderr?: string;
+  lastDefects?: ReviewDefect[];
+  disputeReason?: string;
+  prNumber?: number;
+  updatedAt: string;
+}
+
+export interface ProviderRateLimitConfig {
+  provider: string;
+  capacity: number;
+  refillPerSecond: number;
+}
+
+export interface EpicBudgetConfig {
+  epicId: string;
+  maxCostUsd: number;
+  maxEpicRetries: number;
+}
+
+export interface EpicBudgetState {
+  epicId: string;
+  maxCostUsd: number;
+  maxEpicRetries: number;
+  spentUsd: number;
+  totalRetries: number;
+  pausedHumanNeeded: boolean;
+  pauseReason?: string;
+  updatedAt: string;
+}
+
+export type WorkerWritePolicy =
+  | 'specs-and-scry'
+  | 'none'
+  | 'tests-only'
+  | 'src-only'
+  | 'read-only'
+  | 'scry-and-beads';
+
+export interface WorkerRoleProfile {
+  role: BeadRoleType;
+  runtime: ManagedAgentRuntime;
+  agentProfile?: string;
+  modelFamily: string;
+  provider: string;
+  writePolicy: WorkerWritePolicy;
+}
+
+export interface PlanDagNode {
+  id: string;
+  title: string;
+  role: BeadRoleType;
+  epicId: string;
+  allowedFiles: string[];
+  dependsOn?: string[];
+  verifyCmd?: string;
+  isBranch?: boolean;
+}
+
+export interface PlanDagPayload {
+  epicId: string;
+  nodes: PlanDagNode[];
+}
+
+export type BdCtlMethod =
+  | 'status'
+  | 'context'
+  | 'plan_apply'
+  | 'takeover'
+  | 'pause'
+  | 'resume'
+  | 'dispute'
+  | 'complete';
+
+export interface BdCtlRequest {
+  id: string;
+  method: BdCtlMethod;
+  params?: Record<string, unknown>;
+}
+
+export interface BdCtlResponse {
+  id: string;
+  ok: boolean;
+  result?: unknown;
+  error?: string;
+}
+
+export interface MetaBarrierRecord {
+  barrierId: string;
+  epicId: string;
+  triggerReason: 'leaf_cadence' | 'sub_epic_complete';
+  closedLeafIds: string[];
+  subEpicId?: string;
+  status: 'open' | 'completed';
+  updatedContractsSummary?: string;
+  createdAt: string;
+  completedAt?: string;
+}
+
+export interface GateScriptRunRecord {
+  runId: string;
+  gateId: string;
+  pid?: number;
+  status: 'running' | 'exited' | 'resolved' | 'escalated' | 'monitoring';
+  exitCode?: number;
+  expectedExitCodes: number[];
+  failExitCodes: number[];
+  restartPolicy: 'rerun' | 'fail';
+  attempt: number;
+  command: string;
+  args: string[];
+  cwd: string;
+  reattached?: boolean;
+  startedAt: string;
+  completedAt?: string;
+}
+
+export interface AutonomousSidecarState {
+  beads: BeadExecutionRecord[];
+  epicBudgets: EpicBudgetState[];
+  activeLocks: Array<{ beadId: string; patterns: string[] }>;
+  metaBarriers?: MetaBarrierRecord[];
+  gateScriptRuns?: GateScriptRunRecord[];
+}
+
+export type AutonomousControlAction = 'pause' | 'resume' | 'takeover' | 'dispute';
 
 export type SidecarCommand =
   | {
@@ -158,5 +343,13 @@ export type SidecarCommand =
       epicId: string;
       runtime: ManagedAgentRuntime;
       prompt?: string;
+      requestedAt: string;
+    }
+  | {
+      type: 'autonomous_control';
+      workspacePath: string;
+      action: AutonomousControlAction;
+      targetId: string;
+      reason?: string;
       requestedAt: string;
     };

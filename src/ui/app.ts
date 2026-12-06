@@ -13,16 +13,23 @@
 // seeded_questions:
 //   - "How does app.ts coordinate tab views, live polling, and inspector actions?"
 //   - "src/ui/app.ts renderAllViews"
+// extras:
+//   code_hash: 7ad07fdc0d926192
 // @scry.entry.end
 
-import type { BeadIssue, BeadSnapshot } from '../core/graph.js';
+import { formatQuotePayload, type BeadIssue, type BeadSnapshot } from '../core/graph.js';
 import { LANE_KEYS } from '../core/lanes.js';
-import type { ManagedAgentRuntime, SidecarStateSnapshot } from '../../sidecars/beads-gatekeeper/types.js';
-import { createHostBridge } from './host-bridge.js';
+import type {
+  AutonomousControlAction,
+  ManagedAgentRuntime,
+  SidecarStateSnapshot,
+} from '../../sidecars/beads-gatekeeper/types.js';
+import { createHostBridge, formatExcerptQuote } from './host-bridge.js';
 import { renderBoardView, type BoardViewState } from './views/board.js';
 import { renderDagView, type DagViewState } from './views/dag.js';
 import { renderGatesView } from './views/gates.js';
 import { renderInspector } from './views/inspector.js';
+import { SelectionQuotePopover } from './views/quote-popover.js';
 import { TREE_STATUS_OPTIONS, renderEpicTreeView, type TreeFilterState } from './views/tree.js';
 
 type TabKey = 'tree' | 'dag' | 'board' | 'gates';
@@ -39,6 +46,7 @@ let isRefreshing = false;
 let snapshotRequestId = 0;
 let selectionRequestId = 0;
 let lastLoadError: string | null = null;
+let quotePopover: SelectionQuotePopover | null = null;
 
 const collapsedIds = new Set<string>();
 const treeFilters: TreeFilterState = {
@@ -101,6 +109,7 @@ function resetWorkspaceViewState(): void {
   if (quoteBtn) quoteBtn.disabled = true;
   const quotePreview = document.getElementById('quote-preview');
   if (quotePreview) quotePreview.textContent = '';
+  document.getElementById('quote-clear-btn')?.classList.add('is-hidden');
 
   const badgeEl = document.querySelector('[data-testid="bv-workspace-badge"]');
   if (badgeEl) badgeEl.textContent = 'loading...';
@@ -110,6 +119,7 @@ async function handleQuote(issue: BeadIssue): Promise<void> {
   const previewEl = document.getElementById('quote-preview');
   const payload = await bridge.quoteBead(issue);
   if (previewEl) previewEl.textContent = payload;
+  document.getElementById('quote-clear-btn')?.classList.remove('is-hidden');
   setActionStatus(`Prepared quote pill for ${issue.id}.`);
 }
 
@@ -130,6 +140,7 @@ async function selectIssue(issue: BeadIssue): Promise<void> {
 
   quoteBtn.disabled = false;
   quotePreview.textContent = '';
+  document.getElementById('quote-clear-btn')?.classList.add('is-hidden');
 
   let comments = issue.comments || [];
   try {
@@ -193,6 +204,9 @@ function renderAllViews(): void {
         if (collapsedIds.has(id)) collapsedIds.delete(id);
         else collapsedIds.add(id);
         renderAllViews();
+      },
+      (anchor, issue) => {
+        quotePopover?.openForElement(anchor, formatQuotePayload(issue), issue.id);
       }
     );
   }
@@ -233,7 +247,8 @@ function renderAllViews(): void {
       currentSidecarState,
       (issue) => void handleResolveGate(issue),
       (beadId, runtime, prompt) => void handleSpawnAgent(beadId, runtime, prompt),
-      (epicId, runtime, prompt) => void handleDriveEpic(epicId, runtime, prompt)
+      (epicId, runtime, prompt) => void handleDriveEpic(epicId, runtime, prompt),
+      (action, targetId, reason) => void handleAutonomousControl(action, targetId, reason)
     );
   }
 }
@@ -274,6 +289,19 @@ async function handleDriveEpic(
     setActionStatus(status);
   } catch (err) {
     setActionStatus(`Drive epic failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+async function handleAutonomousControl(
+  action: AutonomousControlAction,
+  targetId: string,
+  reason?: string
+): Promise<void> {
+  try {
+    const status = await bridge.autonomousControl(action, targetId, reason, selectedWorkspace || undefined);
+    setActionStatus(status);
+  } catch (err) {
+    setActionStatus(`Autonomous control failed: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
@@ -402,6 +430,14 @@ function bindEvents(): void {
     if (selectedIssue) void handleQuote(selectedIssue);
   });
 
+  document.getElementById('quote-clear-btn')?.addEventListener('click', () => {
+    const previewEl = document.getElementById('quote-preview');
+    if (previewEl) previewEl.textContent = '';
+    document.getElementById('quote-clear-btn')?.classList.add('is-hidden');
+    void bridge.clearQuote();
+    setActionStatus('Cleared active quote pill.');
+  });
+
   const searchInput = document.getElementById('search-input') as HTMLInputElement | null;
   searchInput?.addEventListener('input', () => {
     treeFilters.search = searchInput.value;
@@ -439,6 +475,21 @@ function bindEvents(): void {
 }
 
 async function init(): Promise<void> {
+  quotePopover = new SelectionQuotePopover({
+    onQuote: async (text, label) => {
+      const payload = await bridge.quoteText(text, label);
+      const previewEl = document.getElementById('quote-preview');
+      if (previewEl) previewEl.textContent = payload;
+      document.getElementById('quote-clear-btn')?.classList.remove('is-hidden');
+      setActionStatus('Attached quote pill to chat.');
+    },
+    onAsk: async (text, question, target, label) => {
+      const excerpt = formatExcerptQuote(text, label);
+      const msg = `${excerpt}\n\nQuestion: ${question}`;
+      const result = await bridge.sendAgentMessage(msg, target);
+      setActionStatus(result);
+    },
+  });
   bindEvents();
   const autoPollToggle = document.getElementById('auto-poll-toggle') as HTMLInputElement | null;
   autoPollEnabled = autoPollToggle ? autoPollToggle.checked : true;

@@ -13,6 +13,8 @@
 // seeded_questions:
 //   - "How does src/mcp/server.ts configure app-only visibility and Antigravity entrypoints?"
 //   - "src/mcp/server.ts createBeadsMcpServer"
+// extras:
+//   code_hash: 996e05022364e6b9
 // @scry.entry.end
 
 import { existsSync } from 'node:fs';
@@ -361,10 +363,10 @@ export function createBeadsMcpServer(options: McpServerOptions = {}): McpServer 
     'beads_spawn_agent',
     {
       title: 'Queue Agent Worker Spawn',
-      description: 'Queue a worker spawn command for desktop or agy runtime.',
+      description: 'Queue a worker spawn command for desktop, agy, or opencode runtime.',
       inputSchema: {
         beadId: z.string().describe('Bead issue identifier.'),
-        runtime: z.enum(['desktop', 'agy']).describe('Target worker runtime.'),
+        runtime: z.enum(['desktop', 'agy', 'opencode']).describe('Target worker runtime.'),
         prompt: z.string().min(1).describe('Initial task prompt for the worker.'),
         workspace: z.string().optional().describe('Optional Beads workspace path.'),
       },
@@ -425,7 +427,7 @@ export function createBeadsMcpServer(options: McpServerOptions = {}): McpServer 
       description: 'Queue an automated conversation to drive a Beads epic or workflow.',
       inputSchema: {
         epicId: z.string().describe('Beads epic or task identifier.'),
-        runtime: z.enum(['desktop', 'agy']).describe('Target worker runtime.'),
+        runtime: z.enum(['desktop', 'agy', 'opencode']).describe('Target worker runtime.'),
         prompt: z.string().optional().describe('Optional initial instruction prompt.'),
         workspace: z.string().optional().describe('Optional Beads workspace path.'),
       },
@@ -471,6 +473,63 @@ export function createBeadsMcpServer(options: McpServerOptions = {}): McpServer 
         };
       } catch (err) {
         return handleToolError('beads_drive_epic', err);
+      }
+    }
+  );
+
+  server.registerTool(
+    'beads_autonomous_control',
+    {
+      title: 'Control Autonomous Sidecar',
+      description: 'Queue pause, resume, takeover, or dispute commands for the autonomous sidecar.',
+      inputSchema: {
+        action: z.enum(['pause', 'resume', 'takeover', 'dispute']).describe('Operator control action.'),
+        targetId: z.string().describe('Target epic or bead identifier.'),
+        reason: z.string().optional().describe('Optional reason for the control action.'),
+        workspace: z.string().optional().describe('Optional Beads workspace path.'),
+      },
+      _meta: {
+        ui: {
+          resourceUri: APP_RESOURCE_URI,
+          visibility: ['app'],
+        },
+      },
+    },
+    async (args) => {
+      try {
+        if (!isValidBeadId(args.targetId)) {
+          return errorResult('Invalid or missing targetId parameter.');
+        }
+        const validatedWorkspace = await validateWorkspaceParam(args.workspace ?? null, options);
+        if (validatedWorkspace === null) {
+          return errorResult('Workspace is not in allowed Beads workspaces.');
+        }
+        const fixturePath = options.fixturePath ?? process.env.BEADS_FIXTURE_PATH;
+        if (!fixturePath) {
+          const targetWorkspace = validatedWorkspace ?? options.cwd ?? process.cwd();
+          await new SidecarStateStore(resolvePluginDataDir()).appendCommand({
+            type: 'autonomous_control',
+            workspacePath: targetWorkspace,
+            action: args.action,
+            targetId: args.targetId,
+            reason: args.reason?.trim() || undefined,
+            requestedAt: new Date().toISOString(),
+          });
+        }
+        const payload = {
+          ok: true,
+          queued: true,
+          action: args.action,
+          targetId: args.targetId,
+          workspace: validatedWorkspace ?? null,
+          synthetic: Boolean(fixturePath),
+        };
+        return {
+          content: [{ type: 'text' as const, text: JSON.stringify(payload) }],
+          structuredContent: payload,
+        };
+      } catch (err) {
+        return handleToolError('beads_autonomous_control', err);
       }
     }
   );
