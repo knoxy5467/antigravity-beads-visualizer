@@ -830,4 +830,47 @@ test.describe('Beads Visualizer 4-Tab Prototype', () => {
     await expect(page.getByTestId('inspector-notes-grid')).toHaveCount(0);
     await expect(inspector).not.toContainText('Comments (0)');
   });
+
+  test('renders visual SVG DAG legend, floating canvas zoom controls, single-row 5-tab bar, and Antigravity theme tokens', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 380, height: 900 });
+    await page.goto('/');
+
+    // 1. All 5 tabs fit on a single horizontal row at 380px width.
+    const tabIds = ['tab-tree', 'tab-dag', 'tab-board', 'tab-workflows', 'tab-gates'];
+    const tabYs: number[] = [];
+    for (const tid of tabIds) {
+      const box = await page.getByTestId(tid).boundingBox();
+      expect(box).not.toBeNull();
+      tabYs.push(box!.y);
+    }
+    expect(Math.max(...tabYs) - Math.min(...tabYs)).toBeLessThanOrEqual(2);
+
+    // 2. Host Antigravity CSS variables drive dark and light theme styles.
+    await page.evaluate(() => {
+      document.documentElement.style.setProperty('--color-background-primary', '#ffffff');
+      document.documentElement.style.setProperty('--color-text-primary', '#111827');
+      document.documentElement.style.setProperty('--color-border-primary', '#e5e7eb');
+    });
+    const bodyBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    expect(bodyBg).toBe('rgb(255, 255, 255)');
+
+    // 3. Switch to DAG: zoom controls float inside viewport (not top toolbar) and legend uses SVG shapes.
+    await page.getByTestId('tab-dag').click();
+    const viewport = page.getByTestId('bv-dag-viewport');
+    await expect(viewport).toBeVisible();
+    await expect(viewport.getByTestId('dag-zoom-in')).toBeVisible();
+    await expect(viewport.getByTestId('dag-zoom-reset')).toBeVisible();
+    await expect(viewport.getByTestId('dag-zoom-fit')).toBeVisible();
+    await expect(page.locator('.bv-dag-toolbar').getByTestId('dag-zoom-in')).toHaveCount(0);
+
+    const legend = viewport.getByTestId('dag-legend');
+    await expect(legend).toBeVisible();
+    await expect(legend).not.toContainText('Shapes:');
+    expect(await legend.locator('svg').count()).toBeGreaterThanOrEqual(6);
+
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+    expect(overflow).toBe(false);
+  });
 });
