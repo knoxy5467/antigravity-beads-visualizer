@@ -207,3 +207,105 @@ def test_stop_gate_queries_live_beads_ignoring_stale_cache(tmp_path: Path, monke
 
     res = evaluate_stop({"terminationReason": "NO_TOOL_CALL"}, repo_root=tmp_path)
     assert res["decision"] == "allow"
+
+
+def test_post_tool_review_records_flash_lite_launch_and_verifies_transcript(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Verify post_tool_review records flash_lite launches and signs PASS verdicts from transcript."""
+    import json
+
+    import post_tool_review
+
+    from tools.attestation import load_attestation, save_attestation, verify_local_hmac
+
+    monkeypatch.setenv("BEADS_PLUGIN_DATA", str(tmp_path / "plugin_data"))
+    monkeypatch.setattr(
+        post_tool_review,
+        "get_in_progress_beads",
+        lambda _root, **_kwargs: (True, [{"id": "bv-c63"}], ""),
+    )
+
+    # 1. Record valid flash_lite reviewer launch
+    res_launch = post_tool_review.handle_post_review(
+        {
+            "hookEventName": "PostToolUse",
+            "toolCall": {
+                "name": "invoke_subagent",
+                "args": {
+                    "TypeName": "hydrogen-reviewer",
+                    "Role": "Hydrogen Code Reviewer",
+                    "Model": "flash_lite",
+                },
+            },
+        },
+        repo_root=tmp_path,
+    )
+    assert res_launch == {}
+    launches = (tmp_path / "plugin_data" / "hydrogen-launches.jsonl").read_text(encoding="utf-8")
+    assert "flash_lite" in launches
+
+    # 2. Auto-verify host-delivered PASS verdict on PostInvocation
+    save_attestation(
+        tmp_path,
+        "bv-c63",
+        {
+            "schema_version": 1,
+            "bead_id": "bv-c63",
+            "implementation": {
+                "transport": "opencode-acp",
+                "model_id": "opencode/deepseek-v4.1-flash-free",
+                "session_id": "sess-1",
+                "file_hashes": {},
+                "tree_sha256": "tree-xyz",
+            },
+        },
+    )
+    transcript = tmp_path / "transcript.jsonl"
+    transcript.write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "type": "tool_call",
+                        "name": "invoke_subagent",
+                        "args": {
+                            "TypeName": "hydrogen-reviewer",
+                            "Role": "Hydrogen Code Reviewer",
+                            "Model": "flash_lite",
+                        },
+                        "result": {"conversationId": "conv-h2"},
+                    }
+                ),
+                json.dumps(
+                    {
+                        "type": "message",
+                        "sender": "conv-h2",
+                        "content": json.dumps(
+                            {
+                                "verdict": "PASS",
+                                "bead_id": "bv-c63",
+                                "tree_sha256": "tree-xyz",
+                                "findings": [],
+                            }
+                        ),
+                    }
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    res_inv = post_tool_review.handle_post_review(
+        {"hookEventName": "PostInvocation", "transcriptPath": str(transcript)},
+        repo_root=tmp_path,
+    )
+    assert res_inv == {}
+    att = load_attestation(tmp_path, "bv-c63")
+    assert att is not None
+    assert att["review"]["reviewer_model"] == "flash_lite"
+    assert att["review"]["verdict"] == "PASS"
+    assert att["review"]["subagent_conversation_id"] == "conv-h2"
+    ok_hmac, _ = verify_local_hmac("bv-c63", att)
+    assert ok_hmac is True

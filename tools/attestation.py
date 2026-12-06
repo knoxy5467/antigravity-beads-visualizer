@@ -14,7 +14,7 @@
 #   - "How does tools/attestation.py verify DeepSeek ACP hashes and Hydrogen flash_lite reviews?"
 #   - "tools.attestation verify_attestation verify_transcript_hydrogen_review"
 # extras:
-#   code_hash: 7b0d33a9978d5501
+#   code_hash: 0760216475ec2112
 # @scry.entry.end
 """Manage signed DeepSeek ACP and Hydrogen flash_lite review attestations."""
 
@@ -45,7 +45,7 @@ DEFAULT_REVIEW_MODEL = "flash_lite"
 
 def is_protected_code_path(rel_path: str) -> bool:
     """Return True when rel_path is a protected code, hook, or CI workflow file."""
-    norm = rel_path.replace("\\", "/").lstrip("./")
+    norm = rel_path.replace("\\", "/").removeprefix("./")
     return norm.startswith(PROTECTED_CODE_PREFIXES) or norm in PROTECTED_EXACT_PATHS
 
 
@@ -174,7 +174,7 @@ def verify_attestation(
 
     actual_hashes: dict[str, str] = {}
     for raw_rel in changed_protected_files:
-        rel = raw_rel.replace("\\", "/").lstrip("./")
+        rel = raw_rel.replace("\\", "/").removeprefix("./")
         abs_path = repo_root / rel
         if not abs_path.is_file():
             continue
@@ -263,22 +263,25 @@ def verify_transcript_hydrogen_review(
         rows.extend(_iter_jsonl(full_path))
 
     flash_lite_subagents: dict[str, dict[str, Any]] = {}
-    for row in rows:
+    for idx, row in enumerate(rows):
         serialized = json.dumps(row, ensure_ascii=True)
         if "invoke_subagent" not in serialized:
             continue
-        # Direct or nested tool call representation
         calls: list[dict[str, Any]] = []
         if row.get("name") == "invoke_subagent":
             calls.append(row)
         for key in ("toolCall", "tool_call", "call"):
             if isinstance(row.get(key), dict) and row[key].get("name") == "invoke_subagent":
                 calls.append({**row[key], "result": row.get("result", row[key].get("result"))})
+        if isinstance(row.get("tool_calls"), list):
+            for tc in row["tool_calls"]:
+                if isinstance(tc, dict) and tc.get("name") == "invoke_subagent":
+                    calls.append(tc)
         for call in calls:
             args = call.get("args") if isinstance(call.get("args"), dict) else {}
-            model = str(args.get("Model") or args.get("model") or "").strip()
-            role = str(args.get("Role") or args.get("role") or "").lower()
-            tname = str(args.get("TypeName") or args.get("typeName") or "").lower()
+            model = str(args.get("Model") or args.get("model") or "").strip().strip('"')
+            role = str(args.get("Role") or args.get("role") or "").strip().strip('"').lower()
+            tname = str(args.get("TypeName") or args.get("typeName") or "").strip().strip('"').lower()
             if model != DEFAULT_REVIEW_MODEL:
                 continue
             if "review" not in role and "hydrogen" not in role and "review" not in tname and "hydrogen" not in tname:
@@ -291,6 +294,14 @@ def verify_transcript_hydrogen_review(
                 m = re.search(r"conversationId[\"']?\s*[:=]\s*[\"']?([0-9a-fA-F-]{8,})", res)
                 if m:
                     conv_id = m.group(1)
+            if not conv_id:
+                for lookahead in rows[idx + 1 : idx + 6]:
+                    la_text = str(lookahead.get("content") or "")
+                    if "conversationId" in la_text:
+                        m = re.search(r"conversationId[\"']?\s*[:=]\s*[\"']?([0-9a-fA-F-]{8,})", la_text)
+                        if m:
+                            conv_id = m.group(1)
+                            break
             if conv_id:
                 flash_lite_subagents[conv_id] = {"model": model, "role": role or tname}
 
