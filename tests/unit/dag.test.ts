@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildDagLayout,
+  filterDagIssues,
   filterIssuesByDagScope,
   getNeighborHighlight,
   listDagScopeOptions,
@@ -143,5 +144,49 @@ test('filterIssuesByDagScope scopes to all, epic subtree, external links, and st
   assert.deepEqual(
     structureOnly.map((i) => i.id),
     ['bv-s1', 'bv-s2']
+  );
+});
+
+test('filterDagIssues applies shared search, status, and priority filters on top of scope', () => {
+  const issues: BeadIssue[] = [
+    { id: 'bv-epic', title: 'Epic Root', issue_type: 'epic', status: 'in_progress', priority: 1 },
+    {
+      id: 'bv-a',
+      title: 'Fix auth token',
+      issue_type: 'task',
+      status: 'open',
+      priority: 0,
+      assignee: 'agent-alpha',
+      dependencies: [{ depends_on_id: 'bv-epic', type: 'parent-child' }],
+    },
+    {
+      id: 'bv-b',
+      title: 'Polish UI styles',
+      issue_type: 'task',
+      status: 'closed',
+      priority: 2,
+      assignee: 'agent-beta',
+      dependencies: [{ depends_on_id: 'bv-a', type: 'blocks' }],
+    },
+  ];
+
+  const openP0 = filterDagIssues(issues, 'all', false, new Set(['blocks', 'parent-child']), {
+    search: 'auth',
+    statuses: new Set(['open']),
+    priority: '0',
+  });
+  assert.deepEqual(
+    openP0.map((i) => i.id),
+    ['bv-a']
+  );
+
+  const closedOnly = filterDagIssues(issues, 'all', false, new Set(['blocks', 'parent-child']), {
+    search: '',
+    statuses: new Set(['closed']),
+    priority: 'all',
+  });
+  assert.deepEqual(
+    closedOnly.map((i) => i.id),
+    ['bv-b']
   );
 });

@@ -221,6 +221,7 @@ test('createBeadsMcpServer keeps beads_open_visualizer as the only model-visible
     for (const appToolName of [
       'beads_gate_monitor_status',
       'beads_resolve_gate',
+      'beads_gate_watch',
       'beads_spawn_agent',
       'beads_drive_epic',
       'beads_autonomous_control',
@@ -301,6 +302,12 @@ test('createBeadsMcpServer keeps beads_open_visualizer as the only model-visible
       arguments: { action: 'dispute', targetId: '--bad-id', reason: 'Invalid id' },
     });
     assert.equal(controlInvalid.isError, true);
+
+    const watchNow = await client.callTool({
+      name: 'beads_gate_watch',
+      arguments: { action: 'check_now' },
+    });
+    assert.equal(watchNow.isError, undefined);
   } finally {
     await Promise.all([client.close(), server.close()]);
   }

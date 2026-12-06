@@ -14,15 +14,21 @@
 //   - "How does gates.ts display sidecar health, managed agents, and gate controls?"
 //   - "src/ui/views/gates.ts renderGatesView"
 // extras:
-//   code_hash: 0cf301654d092b0a
+//   code_hash: 105bd233e5d4ff41
 // @scry.entry.end
 
-import type { BeadIssue, BeadSnapshot } from '../../core/graph.js';
+import { matchesIssueFilter, type BeadIssue, type BeadSnapshot, type IssueFilterState } from '../../core/graph.js';
 import type {
   AutonomousControlAction,
   ManagedAgentRuntime,
+  MonitoredGateRecord,
   SidecarStateSnapshot,
 } from '../../../sidecars/beads-gatekeeper/types.js';
+
+export interface GatesFilterState {
+  awaitType: string;
+  monitorStatus: string;
+}
 
 function parseRuntimeValue(value: string): ManagedAgentRuntime {
   if (value === 'agy' || value === 'opencode') return value;
@@ -43,7 +49,11 @@ export function renderGatesView(
   onResolveGate?: (issue: BeadIssue) => void,
   onSpawnAgent?: (beadId: string, runtime: ManagedAgentRuntime, prompt: string) => void,
   onDriveEpic?: (epicId: string, runtime: ManagedAgentRuntime, prompt: string) => void,
-  onAutonomousControl?: (action: AutonomousControlAction, targetId: string, reason?: string) => void
+  onAutonomousControl?: (action: AutonomousControlAction, targetId: string, reason?: string) => void,
+  issueFilters?: IssueFilterState,
+  gatesFilters?: GatesFilterState,
+  onGatesFilterChange?: () => void,
+  onGateWatch?: (action: 'check_now' | 'start' | 'stop') => void
 ): void {
   container.replaceChildren();
 
@@ -345,11 +355,121 @@ export function renderGatesView(
 
   container.appendChild(sidecarPanel);
 
-  const gates = snapshot.issues.filter((issue) => issue.issue_type === 'gate');
+  const activeGateState = sidecarState?.gateStates?.[0];
+  const watchActive = activeGateState?.watchActive ?? true;
+  const pollSec = Math.round((activeGateState?.pollIntervalMs ?? 10000) / 1000);
+
+  const watchBar = document.createElement('div');
+  watchBar.className = 'bv-gate-watch-bar';
+  watchBar.setAttribute('data-testid', 'bv-gate-watch-bar');
+
+  const watchSummary = document.createElement('div');
+  watchSummary.className = 'bv-gate-watch-summary';
+  watchSummary.textContent = `${watchActive ? 'Watching' : 'Paused'} | ${pollSec}s${activeGateState?.lastRunAt ? ` | Last ${activeGateState.lastRunAt}` : ''}`;
+
+  const watchActions = document.createElement('div');
+  watchActions.className = 'bv-auto-actions';
+
+  if (onGateWatch) {
+    const checkNowBtn = document.createElement('button');
+    checkNowBtn.type = 'button';
+    checkNowBtn.className = 'bv-btn bv-btn-sm bv-btn-primary';
+    checkNowBtn.textContent = 'Check Now';
+    checkNowBtn.setAttribute('data-testid', 'bv-gate-check-now-btn');
+    checkNowBtn.addEventListener('click', () => onGateWatch('check_now'));
+
+    const toggleWatchBtn = document.createElement('button');
+    toggleWatchBtn.type = 'button';
+    toggleWatchBtn.className = 'bv-btn bv-btn-sm';
+    toggleWatchBtn.textContent = watchActive ? 'Pause Watch' : 'Start Watch';
+    toggleWatchBtn.setAttribute('data-testid', 'bv-gate-watch-toggle-btn');
+    toggleWatchBtn.addEventListener('click', () => onGateWatch(watchActive ? 'stop' : 'start'));
+
+    watchActions.append(checkNowBtn, toggleWatchBtn);
+  }
+  watchBar.append(watchSummary, watchActions);
+  container.appendChild(watchBar);
+
+  if (gatesFilters && onGatesFilterChange) {
+    const filterBar = document.createElement('div');
+    filterBar.className = 'bv-gates-toolbar';
+    filterBar.setAttribute('data-testid', 'bv-gates-toolbar');
+
+    const typeSelect = document.createElement('select');
+    typeSelect.className = 'bv-select';
+    typeSelect.setAttribute('data-testid', 'gates-type-filter');
+    typeSelect.setAttribute('aria-label', 'Gate await type filter');
+    for (const [val, label] of [
+      ['all', 'All Gate Types'],
+      ['human', 'human'],
+      ['gh:run', 'gh:run'],
+      ['gh:pr', 'gh:pr'],
+      ['timer', 'timer'],
+      ['bead', 'bead'],
+    ] as const) {
+      const opt = document.createElement('option');
+      opt.value = val;
+      opt.textContent = label;
+      opt.selected = gatesFilters.awaitType === val;
+      typeSelect.appendChild(opt);
+    }
+    typeSelect.addEventListener('change', () => {
+      gatesFilters.awaitType = typeSelect.value;
+      onGatesFilterChange();
+    });
+
+    const monitorSelect = document.createElement('select');
+    monitorSelect.className = 'bv-select';
+    monitorSelect.setAttribute('data-testid', 'gates-monitor-filter');
+    monitorSelect.setAttribute('aria-label', 'Gate monitor state filter');
+    for (const [val, label] of [
+      ['all', 'All Monitor States'],
+      ['monitoring', 'monitoring'],
+      ['resolved', 'resolved'],
+      ['escalated', 'escalated'],
+    ] as const) {
+      const opt = document.createElement('option');
+      opt.value = val;
+      opt.textContent = label;
+      opt.selected = gatesFilters.monitorStatus === val;
+      monitorSelect.appendChild(opt);
+    }
+    monitorSelect.addEventListener('change', () => {
+      gatesFilters.monitorStatus = monitorSelect.value;
+      onGatesFilterChange();
+    });
+
+    filterBar.append(typeSelect, monitorSelect);
+    container.appendChild(filterBar);
+  }
+
+  const monitoredByGateId = new Map<string, MonitoredGateRecord>(
+    (sidecarState?.monitoredGates ?? []).map((rec) => [rec.gateId, rec])
+  );
+
+  const allGates = snapshot.issues.filter((issue) => issue.issue_type === 'gate');
+  const gates = allGates.filter((gate) => {
+    if (issueFilters && !matchesIssueFilter(gate, issueFilters)) {
+      return false;
+    }
+    const monitored = monitoredByGateId.get(gate.id);
+    const awaitType = gate.await_type || monitored?.awaitType || 'human';
+    const monitorStatus = monitored?.status || (gate.status === 'closed' ? 'resolved' : 'monitoring');
+    if (gatesFilters && gatesFilters.awaitType !== 'all' && awaitType !== gatesFilters.awaitType) {
+      return false;
+    }
+    if (gatesFilters && gatesFilters.monitorStatus !== 'all' && monitorStatus !== gatesFilters.monitorStatus) {
+      return false;
+    }
+    return true;
+  });
+
   if (gates.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'bv-empty-state';
-    empty.textContent = 'No gate issues found in this workspace.';
+    empty.textContent = allGates.length === 0
+      ? 'No gate issues found in this workspace.'
+      : 'No gates match the active filters.';
     container.appendChild(empty);
     return;
   }
@@ -359,6 +479,11 @@ export function renderGatesView(
   list.className = 'bv-gates-list';
 
   for (const gate of gates) {
+    const monitored = monitoredByGateId.get(gate.id);
+    const awaitType = gate.await_type || monitored?.awaitType || 'human';
+    const awaitId = gate.await_id || monitored?.awaitId;
+    const monitorStatus = monitored?.status || (gate.status === 'closed' ? 'resolved' : 'monitoring');
+
     const card = document.createElement('article');
     card.className = 'bv-gate-card';
     if (selectedId === gate.id) card.classList.add('is-selected');
@@ -375,10 +500,15 @@ export function renderGatesView(
 
     const statusBadge = document.createElement('span');
     statusBadge.className = 'bv-badge';
-    statusBadge.textContent = gate.status || 'open';
+    statusBadge.textContent = `${gate.status || 'open'} (${monitorStatus})`;
 
     topRow.append(titleBtn, statusBadge);
     card.appendChild(topRow);
+
+    const watchMeta = document.createElement('div');
+    watchMeta.className = 'bv-muted-label';
+    watchMeta.textContent = `Type: ${awaitType}${awaitId ? ` | Await: ${awaitId}` : ''}${monitored?.waiters?.length ? ` | Waiters: ${monitored.waiters.length}` : ''}`;
+    card.appendChild(watchMeta);
 
     if (gate.description) {
       const desc = document.createElement('p');

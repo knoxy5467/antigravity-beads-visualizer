@@ -14,7 +14,7 @@
 //   - "What TypeScript interfaces define the Beads Gatekeeper sidecar state and commands?"
 //   - "sidecars/beads-gatekeeper/types.ts SidecarStateSnapshot"
 // extras:
-//   code_hash: 64f3ead143f40490
+//   code_hash: 66e045a0e1deeb9b
 // @scry.entry.end
 
 export interface OptInWorkspaceConfig {
@@ -65,6 +65,9 @@ export interface MonitoredGateRecord {
   gateId: string;
   title?: string;
   awaitType?: string;
+  awaitId?: string;
+  timeout?: string;
+  createdAt?: string;
   status: 'monitoring' | 'resolved' | 'escalated';
   waiters: string[];
   lastCheckedAt: string;
@@ -100,6 +103,9 @@ export interface GateMonitorState {
   monitoredGates?: MonitoredGateRecord[];
   failedHooks?: GateHookEvent[];
   lastError?: string;
+  watchActive?: boolean;
+  pollIntervalMs?: number;
+  nextCheckAt?: string;
 }
 
 export type ManagedAgentRuntime = 'desktop' | 'agy' | 'opencode';
@@ -351,5 +357,12 @@ export type SidecarCommand =
       action: AutonomousControlAction;
       targetId: string;
       reason?: string;
+      requestedAt: string;
+    }
+  | {
+      type: 'gate_watch';
+      workspacePath: string;
+      action: 'check_now' | 'start' | 'stop';
+      intervalMs?: number;
       requestedAt: string;
     };

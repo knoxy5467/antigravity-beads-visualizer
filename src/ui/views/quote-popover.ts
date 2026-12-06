@@ -14,11 +14,12 @@
 //   - "How does SelectionQuotePopover attach quotes and send side questions?"
 //   - "src/ui/views/quote-popover.ts SelectionQuotePopover"
 // extras:
-//   code_hash: 4d6af88bed6b6bf4
+//   code_hash: 60c8ea7f2c8ca1b5
 // @scry.entry.end
 
 export interface SelectionQuotePopoverCallbacks {
   onQuote: (text: string, label?: string) => void | Promise<void>;
+  onAddComment?: (text: string, comment: string, label?: string) => void | Promise<void>;
   onAsk: (
     text: string,
     question: string,
@@ -92,6 +93,13 @@ export class SelectionQuotePopover {
     const sendRow = document.createElement('div');
     sendRow.className = 'bv-popover-send-row';
 
+    const addCommentBtn = document.createElement('button');
+    addCommentBtn.type = 'button';
+    addCommentBtn.className = 'bv-btn bv-btn-sm bv-btn-primary';
+    addCommentBtn.textContent = 'Add Comment';
+    addCommentBtn.setAttribute('data-testid', 'bv-popover-add-comment');
+    addCommentBtn.addEventListener('click', () => this.submitInlineComment());
+
     const sendCurrentBtn = document.createElement('button');
     sendCurrentBtn.type = 'button';
     sendCurrentBtn.className = 'bv-btn bv-btn-sm';
@@ -101,12 +109,12 @@ export class SelectionQuotePopover {
 
     const sendNewBtn = document.createElement('button');
     sendNewBtn.type = 'button';
-    sendNewBtn.className = 'bv-btn bv-btn-sm bv-btn-primary';
+    sendNewBtn.className = 'bv-btn bv-btn-sm';
     sendNewBtn.textContent = 'Side Chat';
     sendNewBtn.setAttribute('data-testid', 'bv-popover-send-new');
     sendNewBtn.addEventListener('click', () => this.submitQuestion('new'));
 
-    sendRow.append(sendCurrentBtn, sendNewBtn);
+    sendRow.append(addCommentBtn, sendCurrentBtn, sendNewBtn);
     this.#askRow.append(this.#questionInput, sendRow);
     this.#root.append(actionRow, this.#askRow);
 
@@ -148,6 +156,21 @@ export class SelectionQuotePopover {
     }
     this.close();
     void this.#callbacks.onAsk(text, question, target, label);
+  }
+
+  private submitInlineComment(): void {
+    const comment = this.#questionInput.value.trim();
+    const text = this.#activeText;
+    const label = this.#activeLabel;
+    if (!text) {
+      return;
+    }
+    this.close();
+    if (this.#callbacks.onAddComment) {
+      void this.#callbacks.onAddComment(text, comment, label);
+    } else {
+      void this.#callbacks.onQuote(text, label);
+    }
   }
 
   private positionNearRect(rect: DOMRect): void {

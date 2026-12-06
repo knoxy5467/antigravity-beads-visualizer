@@ -14,7 +14,7 @@
 //   - "How does buildEpicTree nest meta-epics, sub-epics, and tasks?"
 //   - "src/core/graph.ts buildEpicTree"
 // extras:
-//   code_hash: f80f2065616f523b
+//   code_hash: 241314c57e396caa
 // @scry.entry.end
 
 export interface BeadDependency {
@@ -36,6 +36,9 @@ export interface BeadIssue {
   id: string;
   title: string;
   issue_type?: string;
+  await_type?: string;
+  await_id?: string;
+  timeout?: string;
   status?: string;
   priority?: number;
   assignee?: string;
@@ -48,6 +51,39 @@ export interface BeadIssue {
   dependencies?: BeadDependency[];
   comments?: BeadComment[];
   blocked_by?: string[];
+}
+
+export interface IssueFilterState {
+  search: string;
+  statuses: Set<string>;
+  priority: string;
+}
+
+/**
+ * Return true when an issue matches the shared search, status, and priority filters.
+ */
+export function matchesIssueFilter(issue: BeadIssue, filters: IssueFilterState): boolean {
+  const status = issue.status || 'open';
+  if (!filters.statuses.has(status)) {
+    return false;
+  }
+  if (filters.priority !== 'all' && String(issue.priority ?? 2) !== filters.priority) {
+    return false;
+  }
+  const query = filters.search.trim().toLowerCase();
+  if (!query) {
+    return true;
+  }
+  const haystack = [
+    issue.id,
+    issue.title,
+    issue.assignee || '',
+    issue.await_type || '',
+    issue.await_id || '',
+  ]
+    .join(' ')
+    .toLowerCase();
+  return haystack.includes(query);
 }
 
 export interface BeadBlockedEntry {

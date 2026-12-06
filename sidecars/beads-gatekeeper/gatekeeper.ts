@@ -14,7 +14,7 @@
 //   - "How does GatekeeperEngine run bd gate commands and deduplicate waiter notifications?"
 //   - "sidecars/beads-gatekeeper/gatekeeper.ts GatekeeperEngine"
 // extras:
-//   code_hash: fb5e7a13f746fefb
+//   code_hash: 08dba4e4bca01c00
 // @scry.entry.end
 
 import { execFile } from 'node:child_process';
@@ -45,9 +45,20 @@ export type WaiterNotifier = (
   reason?: string
 ) => Promise<void>;
 
+export interface GateTriggerEvent {
+  workspacePath: string;
+  gateId: string;
+  status: 'monitoring' | 'resolved' | 'escalated';
+  awaitType?: string;
+  awaitId?: string;
+  waiters: string[];
+  reason?: string;
+}
+
 export interface GatekeeperEngineDeps {
   runBd?: BdRunner;
   notifyWaiter?: WaiterNotifier;
+  onGateTriggered?: (event: GateTriggerEvent) => Promise<void> | void;
   now?: () => string;
   hookTimeoutMs?: number;
 }
@@ -57,6 +68,9 @@ interface GateRecord {
   gate_id?: string;
   title?: string;
   await_type?: string;
+  await_id?: string;
+  timeout?: string;
+  created_at?: string;
   status?: string;
   waiters?: string[];
   reason?: string;
@@ -95,9 +109,11 @@ function extractWaiters(item: string | GateRecord): string[] {
 export class GatekeeperEngine {
   readonly #runBd: BdRunner;
   readonly #notifyWaiter?: WaiterNotifier;
+  readonly #onGateTriggered?: (event: GateTriggerEvent) => Promise<void> | void;
   readonly #now: () => string;
   readonly #hookTimeoutMs: number;
   readonly #notified = new Set<string>();
+  readonly #triggered = new Set<string>();
   readonly #states = new Map<string, GateMonitorState>();
   readonly #monitoredGates = new Map<string, MonitoredGateRecord>();
   #hookEvents: GateHookEvent[] = [];
@@ -105,6 +121,7 @@ export class GatekeeperEngine {
   constructor(deps: GatekeeperEngineDeps = {}) {
     this.#runBd = deps.runBd ?? defaultRunBd;
     this.#notifyWaiter = deps.notifyWaiter;
+    this.#onGateTriggered = deps.onGateTriggered;
     this.#now = deps.now ?? (() => new Date().toISOString());
     this.#hookTimeoutMs = deps.hookTimeoutMs ?? DEFAULT_HOOK_TIMEOUT_MS;
   }
@@ -195,15 +212,48 @@ export class GatekeeperEngine {
     return ids;
   }
 
+  private async emitGateTrigger(
+    workspaceKey: string,
+    workspacePath: string,
+    gateId: string,
+    status: 'monitoring' | 'resolved' | 'escalated',
+    reason?: string
+  ): Promise<void> {
+    if (!this.#onGateTriggered) {
+      return;
+    }
+    const triggerKey = `${workspaceKey}:${status}:${gateId}`;
+    if (this.#triggered.has(triggerKey)) {
+      return;
+    }
+    this.#triggered.add(triggerKey);
+    const rec = this.#monitoredGates.get(this.gateKey(workspacePath, gateId));
+    await this.#onGateTriggered({
+      workspacePath,
+      gateId,
+      status,
+      awaitType: rec?.awaitType,
+      awaitId: rec?.awaitId,
+      waiters: rec?.waiters ? [...rec.waiters] : [],
+      reason,
+    });
+  }
+
   /**
    * Run one deterministic gate maintenance cycle for a single opt-in workspace.
    */
   async runCycleForWorkspace(
     config: OptInWorkspaceConfig,
-    doltHealth: DoltHealthState
+    doltHealth: DoltHealthState,
+    watchMeta: { watchActive?: boolean; pollIntervalMs?: number; nextCheckAt?: string } = {}
   ): Promise<GateMonitorState> {
     const key = this.normalizeKey(config.workspacePath);
     const timestamp = this.#now();
+    const pollIntervalMs = watchMeta.pollIntervalMs ?? config.pollIntervalMs;
+    const watchActive = watchMeta.watchActive ?? config.autoCheckGates;
+    const nextCheckAt =
+      watchMeta.nextCheckAt ??
+      (watchActive && pollIntervalMs ? new Date(Date.now() + pollIntervalMs).toISOString() : undefined);
 
     if (!config.autoCheckGates) {
       const skipped: GateMonitorState = {
@@ -237,7 +287,9 @@ export class GatekeeperEngine {
       const discovered = parseBdJsonOutput(discoverRaw);
       const discoveredCount = Array.isArray(discovered) ? discovered.length : 0;
 
-      const listRaw = await this.#runBd(['gate', 'list', '--json'], config.workspacePath).catch(() => '[]');
+      const listRaw = await this.#runBd(['gate', 'list', '--all', '--json'], config.workspacePath)
+        .catch(() => this.#runBd(['gate', 'list', '--json'], config.workspacePath))
+        .catch(() => '[]');
       const listed = parseBdJsonOutput(listRaw);
       const openGates = Array.isArray(listed) ? (listed as GateRecord[]) : [];
       const activeIds = new Set<string>();
@@ -247,12 +299,21 @@ export class GatekeeperEngine {
         activeIds.add(gateId);
         const gk = this.gateKey(config.workspacePath, gateId);
         const existing = this.#monitoredGates.get(gk);
+        const mappedStatus: 'monitoring' | 'resolved' | 'escalated' =
+          gate.status === 'closed'
+            ? 'resolved'
+            : existing?.status === 'escalated'
+              ? 'escalated'
+              : 'monitoring';
         this.#monitoredGates.set(gk, {
           workspacePath: config.workspacePath,
           gateId,
           title: gate.title ?? existing?.title,
           awaitType: gate.await_type ?? existing?.awaitType,
-          status: 'monitoring',
+          awaitId: gate.await_id ?? existing?.awaitId,
+          timeout: gate.timeout ?? existing?.timeout,
+          createdAt: gate.created_at ?? existing?.createdAt,
+          status: mappedStatus,
           waiters: extractWaiters(gate),
           lastCheckedAt: timestamp,
           rehydrated: existing?.rehydrated,
@@ -282,6 +343,7 @@ export class GatekeeperEngine {
           rec.status = 'resolved';
           rec.lastCheckedAt = timestamp;
         }
+        await this.emitGateTrigger(key, config.workspacePath, id, 'resolved');
       }
       for (const id of escalatedGates) {
         const rec = this.#monitoredGates.get(this.gateKey(config.workspacePath, id));
@@ -289,6 +351,7 @@ export class GatekeeperEngine {
           rec.status = 'escalated';
           rec.lastCheckedAt = timestamp;
         }
+        await this.emitGateTrigger(key, config.workspacePath, id, 'escalated');
       }
 
       const molRaw = await this.#runBd(['mol', 'ready', '--gated', '--json'], config.workspacePath);
@@ -323,6 +386,9 @@ export class GatekeeperEngine {
         readyMolecules,
         monitoredGates: workspaceMonitored,
         failedHooks,
+        watchActive,
+        pollIntervalMs,
+        nextCheckAt,
       };
       this.#states.set(key, state);
       return state;

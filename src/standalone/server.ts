@@ -14,7 +14,7 @@
 //   - "How does standalone server load synthetic fixtures vs live bd data?"
 //   - "src/standalone/server.ts loadBeadsSnapshot"
 // extras:
-//   code_hash: a55718a2e289e735
+//   code_hash: 5cee8e1adf8633b8
 // @scry.entry.end
 
 import { execFile } from 'node:child_process';
@@ -34,8 +34,21 @@ import type {
   BeadStatsSummary,
 } from '../core/graph.js';
 import { buildWorkflowLanes } from '../core/lanes.js';
+import { GatekeeperEngine } from '../../sidecars/beads-gatekeeper/gatekeeper.js';
+import { GateWatchCoordinator } from '../../sidecars/beads-gatekeeper/gate-watcher.js';
 import { resolvePluginDataDir, SidecarStateStore } from '../../sidecars/beads-gatekeeper/state-store.js';
 import type { ManagedAgentRuntime, SidecarStateSnapshot } from '../../sidecars/beads-gatekeeper/types.js';
+
+let liveGatekeeper: GatekeeperEngine | null = null;
+let liveGateWatcher: GateWatchCoordinator | null = null;
+
+function getLiveGateWatch(): { gatekeeper: GatekeeperEngine; watcher: GateWatchCoordinator } {
+  if (!liveGatekeeper || !liveGateWatcher) {
+    liveGatekeeper = new GatekeeperEngine();
+    liveGateWatcher = new GateWatchCoordinator({ gatekeeper: liveGatekeeper });
+  }
+  return { gatekeeper: liveGatekeeper, watcher: liveGateWatcher };
+}
 
 const execFileAsync = promisify(execFile);
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -473,7 +486,56 @@ export async function loadSidecarStatus(options: { fixturePath?: string } = {}):
       agents: [],
     };
   }
-  return new SidecarStateStore(resolvePluginDataDir()).readState();
+  const state = await new SidecarStateStore(resolvePluginDataDir()).readState();
+  const updatedMs = Date.parse(state.updatedAt || '');
+  const sidecarStale = !Number.isFinite(updatedMs) || Date.now() - updatedMs > 30_000;
+  if (sidecarStale) {
+    const { gatekeeper, watcher } = getLiveGateWatch();
+    const workspaces = await listBeadsWorkspaces().catch(() => []);
+    for (const ws of workspaces) {
+      if (!watcher.isWatching(ws)) {
+        await watcher.start(ws);
+      }
+    }
+    const fallbackGateStates = gatekeeper.getStates();
+    const fallbackMonitored = gatekeeper.getMonitoredGates();
+    if (fallbackGateStates.length > 0 || fallbackMonitored.length > 0) {
+      return {
+        ...state,
+        gateStates: state.gateStates.length > 0 ? state.gateStates : fallbackGateStates,
+        monitoredGates:
+          state.monitoredGates && state.monitoredGates.length > 0
+            ? state.monitoredGates
+            : fallbackMonitored,
+      };
+    }
+  }
+  return state;
+}
+
+/**
+ * Queue and run a live gate watch control action for a workspace.
+ */
+export async function runGateWatchAction(
+  action: 'check_now' | 'start' | 'stop',
+  workspacePath: string,
+  intervalMs?: number
+): Promise<void> {
+  const { watcher } = getLiveGateWatch();
+  await new SidecarStateStore(resolvePluginDataDir()).appendCommand({
+    type: 'gate_watch',
+    workspacePath,
+    action,
+    intervalMs,
+    requestedAt: new Date().toISOString(),
+  });
+  if (action === 'check_now') {
+    await watcher.checkNow(workspacePath, intervalMs);
+  } else if (action === 'start') {
+    await watcher.start(workspacePath, intervalMs);
+  } else {
+    watcher.stop(workspacePath);
+  }
 }
 
 /**
@@ -657,6 +719,42 @@ export function createStandaloneServer(): http.Server {
         }
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ ok: true, queued: true, action, targetId, workspace: workspace ?? null }));
+      } catch (err) {
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: formatBdCommandError(err) }));
+      }
+      return;
+    }
+
+    if (urlPath === '/api/sidecar/gate-watch' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const action =
+          body.action === 'check_now' || body.action === 'start' || body.action === 'stop'
+            ? body.action
+            : null;
+        const intervalMs =
+          typeof body.intervalMs === 'number' && Number.isFinite(body.intervalMs)
+            ? body.intervalMs
+            : undefined;
+        if (!action) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Valid action (check_now, start, stop) is required.' }));
+          return;
+        }
+        const workspace = await validateWorkspaceParam(
+          typeof body.workspace === 'string' ? body.workspace : null
+        );
+        if (workspace === null) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Workspace is not in allowed Beads workspaces' }));
+          return;
+        }
+        if (!process.env.BEADS_FIXTURE_PATH) {
+          await runGateWatchAction(action, workspace ?? process.cwd(), intervalMs);
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, action, workspace: workspace ?? null }));
       } catch (err) {
         res.writeHead(500, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: formatBdCommandError(err) }));
