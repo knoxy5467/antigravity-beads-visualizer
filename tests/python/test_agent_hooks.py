@@ -309,3 +309,138 @@ def test_post_tool_review_records_flash_lite_launch_and_verifies_transcript(
     assert att["review"]["subagent_conversation_id"] == "conv-h2"
     ok_hmac, _ = verify_local_hmac("bv-c63", att)
     assert ok_hmac is True
+
+
+def test_pre_tool_gate_blocks_direct_protected_edits_and_mcp_apply_edits(tmp_path: Path, monkeypatch) -> None:
+    """Verify PreToolUse denies direct Antigravity edits and batch apply_edits on protected paths."""
+    import pre_tool_gate
+
+    monkeypatch.setattr(
+        pre_tool_gate,
+        "get_in_progress_beads",
+        lambda _root, **_kw: (True, [{"id": "bv-ie1"}], ""),
+    )
+    monkeypatch.setattr(pre_tool_gate, "has_multi_level_epic", lambda _root, _id: (True, "ok"))
+
+    (tmp_path / "src").mkdir()
+    target_src = tmp_path / "src" / "app.ts"
+    target_src.write_text("// @scry.entry\n// @scry.entry.end\nexport const x = 1;\n", encoding="utf-8")
+
+    res_edit = evaluate_pre_tool(
+        {"toolCall": {"name": "edit_file", "args": {"Path": str(target_src), "Replacement": "export const x = 2;"}}},
+        repo_root=tmp_path,
+    )
+    assert res_edit["decision"] == "deny"
+
+    res_mcp = evaluate_pre_tool(
+        {
+            "toolCall": {
+                "name": "mcp_agy-fast_fast_apply_edits",
+                "args": {"edits": [{"path": "tools/sdlc_gate.py", "hunks": []}]},
+            }
+        },
+        repo_root=tmp_path,
+    )
+    assert res_mcp["decision"] == "deny"
+
+    res_lazy = evaluate_pre_tool(
+        {
+            "toolCall": {
+                "name": "call_mcp_tool",
+                "args": {
+                    "ServerName": "agy-fast_fast",
+                    "ToolName": "apply_edits",
+                    "Arguments": {"edits": [{"path": ".beads/attestations/bv-ie1.json", "hunks": []}]},
+                },
+            }
+        },
+        repo_root=tmp_path,
+    )
+    assert res_lazy["decision"] == "deny"
+
+
+def test_pre_tool_gate_blocks_shell_bypasses_and_adhoc_memory_files(tmp_path: Path, monkeypatch) -> None:
+    """Verify PreToolUse blocks --no-verify, hooksPath changes, protected shell writes, and MEMORY.md."""
+    import pre_tool_gate
+
+    monkeypatch.setattr(
+        pre_tool_gate,
+        "get_in_progress_beads",
+        lambda _root, **_kw: (True, [{"id": "bv-ie1"}], ""),
+    )
+    monkeypatch.setattr(pre_tool_gate, "has_multi_level_epic", lambda _root, _id: (True, "ok"))
+
+    for bad_cmd in (
+        'git commit --no-verify -m "Beads-Issue: bv-ie1"',
+        'git commit -n -m "Beads-Issue: bv-ie1"',
+        "git push --no-verify origin bead/bv-ie1",
+        "git config core.hooksPath /tmp/empty",
+        'git -c core.hooksPath=/tmp/empty commit -m "Beads-Issue: bv-ie1"',
+        'Set-Content -Path "src/app.ts" -Value "x"',
+        'echo "x" > tools/sdlc_gate.py',
+    ):
+        res = evaluate_pre_tool(
+            {"toolCall": {"name": "run_command", "args": {"CommandLine": bad_cmd}}},
+            repo_root=tmp_path,
+        )
+        assert res["decision"] == "deny", f"Expected deny for: {bad_cmd}"
+
+    res_mem = evaluate_pre_tool(
+        {"toolCall": {"name": "write_file", "args": {"Path": str(tmp_path / "MEMORY.md"), "Content": "# notes"}}},
+        repo_root=tmp_path,
+    )
+    assert res_mem["decision"] == "deny"
+    assert "scry" in res_mem["reason"].lower()
+
+
+def test_pre_tool_gate_requires_multi_level_epic_and_flash_lite_reviewer(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Verify PreToolUse enforces >=2 ancestor epics and flash_lite for reviewer subagents."""
+    import pre_tool_gate
+
+    res_bad_model = evaluate_pre_tool(
+        {
+            "toolCall": {
+                "name": "invoke_subagent",
+                "args": {"TypeName": "research", "Role": "Hydrogen Code Reviewer", "Model": "flash"},
+            }
+        },
+        repo_root=tmp_path,
+    )
+    assert res_bad_model["decision"] == "deny"
+    assert "flash_lite" in res_bad_model["reason"]
+
+    res_good_model = evaluate_pre_tool(
+        {
+            "toolCall": {
+                "name": "invoke_subagent",
+                "args": {"TypeName": "research", "Role": "Hydrogen Code Reviewer", "Model": "flash_lite"},
+            }
+        },
+        repo_root=tmp_path,
+    )
+    assert res_good_model["decision"] == "allow"
+
+    monkeypatch.setattr(
+        pre_tool_gate,
+        "get_in_progress_beads",
+        lambda _root, **_kw: (True, [{"id": "bv-flat"}], ""),
+    )
+    monkeypatch.setattr(
+        pre_tool_gate,
+        "has_multi_level_epic",
+        lambda _root, _id: (False, "Bead bv-flat requires >= 2 ancestor epics."),
+    )
+    (tmp_path / "tests" / "unit").mkdir(parents=True)
+    res_flat = evaluate_pre_tool(
+        {
+            "toolCall": {
+                "name": "write_file",
+                "args": {"Path": str(tmp_path / "tests" / "unit" / "x.test.ts"), "Content": "test\n"},
+            }
+        },
+        repo_root=tmp_path,
+    )
+    assert res_flat["decision"] == "deny"
+    assert "epic" in res_flat["reason"].lower()

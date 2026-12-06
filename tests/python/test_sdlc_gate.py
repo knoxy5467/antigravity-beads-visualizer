@@ -124,3 +124,87 @@ def test_evaluate_tdd_gate_requires_playwright_e2e_for_ui_changes() -> None:
         pr_body="Beads-Issue: bv-ui-1",
     )
     assert res_pass["ok"] is True
+
+
+def test_evaluate_tdd_gate_rejects_tdd_exempt_for_prod_code() -> None:
+    """Verify tdd-exempt cannot bypass TDD requirements when production code changes."""
+    res = evaluate_tdd_gate(["src/core/graph.ts"], pr_body="Beads-Issue: bv-ie1\ntdd-exempt: urgent")
+    assert res["ok"] is False
+
+
+def test_check_tdd_commit_order_requires_test_before_prod(tmp_path: Path, monkeypatch) -> None:
+    """Verify test commits must precede production code commits."""
+    import tools.sdlc_gate as gate_mod
+
+    # Prod commit first, test commit second -> FAIL
+    bad_log = "sha1\x1f[ASDLC:DEV] code\x1fsrc/a.ts\x1e\nsha2\x1f[ASDLC:TEST] test\x1ftests/unit/a.test.ts\x1e"
+    monkeypatch.setattr(gate_mod, "_run_step", lambda *a, **kw: (True, bad_log))
+    res_bad = gate_mod.check_tdd_commit_order(tmp_path, "origin/main", "HEAD")
+    assert res_bad["ok"] is False
+
+    # Test commit first, prod commit second -> PASS
+    good_log = "sha1\x1f[ASDLC:TEST] test\x1ftests/unit/a.test.ts\x1e\nsha2\x1f[ASDLC:DEV] code\x1fsrc/a.ts\x1e"
+    monkeypatch.setattr(gate_mod, "_run_step", lambda *a, **kw: (True, good_log))
+    res_good = gate_mod.check_tdd_commit_order(tmp_path, "origin/main", "HEAD")
+    assert res_good["ok"] is True
+
+
+def test_check_bead_hierarchy_requires_two_ancestor_epics(tmp_path: Path, monkeypatch) -> None:
+    """Verify task beads must have >=2 ancestor epics (L0 -> L1 -> task)."""
+    import json
+
+    import tools.sdlc_gate as gate_mod
+
+    db = {
+        "bv-flat": {"id": "bv-flat", "issue_type": "task"},
+        "bv-l0": {"id": "bv-l0", "issue_type": "epic"},
+        "bv-l1": {"id": "bv-l1", "issue_type": "epic", "parent": "bv-l0"},
+        "bv-l2": {"id": "bv-l2", "issue_type": "task", "parent": "bv-l1"},
+    }
+    monkeypatch.setattr(gate_mod, "_run_step", lambda args, **_kw: (True, json.dumps([db[args[2]]])))
+    assert gate_mod.check_bead_hierarchy(tmp_path, "bv-flat")["ok"] is False
+    assert gate_mod.check_bead_hierarchy(tmp_path, "bv-l2")["ok"] is True
+
+
+def test_check_cross_family_attestation_verifies_deepseek_and_hydrogen(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Verify sdlc_gate validates DeepSeek ACP hashes and Hydrogen flash_lite review."""
+    import tools.sdlc_gate as gate_mod
+    from tools.attestation import compute_file_sha256, compute_tree_sha256, save_attestation, sign_attestation
+
+    monkeypatch.setenv("BEADS_PLUGIN_DATA", str(tmp_path / "plugin_data"))
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+
+    (tmp_path / "src").mkdir(parents=True)
+    target = tmp_path / "src" / "x.ts"
+    target.write_text("export const x = 1;\n", encoding="utf-8")
+    fhash = compute_file_sha256(target)
+    thash = compute_tree_sha256({"src/x.ts": fhash})
+
+    att = {
+        "schema_version": 1,
+        "bead_id": "bv-ie1",
+        "implementation": {
+            "transport": "opencode-acp",
+            "model_id": "opencode/deepseek-v4.1-flash-free",
+            "session_id": "sess-1",
+            "file_hashes": {"src/x.ts": fhash},
+            "tree_sha256": thash,
+        },
+        "review": {
+            "reviewer_model": "flash_lite",
+            "verdict": "PASS",
+            "subagent_conversation_id": "sub-1",
+            "reviewed_tree_sha256": thash,
+        },
+    }
+    save_attestation(tmp_path, "bv-ie1", att)
+    sign_attestation("bv-ie1", att)
+
+    res_ok = gate_mod.check_cross_family_attestation(tmp_path, "bv-ie1", ["src/x.ts"], require_review=True)
+    assert res_ok["ok"] is True
+
+    target.write_text("export const x = 999;\n", encoding="utf-8")
+    res_tamper = gate_mod.check_cross_family_attestation(tmp_path, "bv-ie1", ["src/x.ts"], require_review=True)
+    assert res_tamper["ok"] is False

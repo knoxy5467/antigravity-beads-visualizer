@@ -69,3 +69,8 @@ def test_typescript_code_hash_stamp_and_missing_entry_detection(tmp_path: Path) 
     ok_res = scry_symbol_guard.verify_file(ts_file)
     assert ok_res["ok"] is True
     assert ok_res["recorded_code_hash"] == ok_res["expected_code_hash"]
+
+
+def test_scry_symbol_guard_covers_agent_hooks_directory() -> None:
+    """Verify .agents/hooks/ is included in SCRY_SOURCE_PREFIXES."""
+    assert ".agents/hooks/" in scry_symbol_guard.SCRY_SOURCE_PREFIXES
