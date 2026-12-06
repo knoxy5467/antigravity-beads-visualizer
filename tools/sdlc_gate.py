@@ -14,7 +14,7 @@
 #   - "How does pr-gate enforce TDD and UI PR media evidence?"
 #   - "tools.sdlc_gate green-bar pr-gate"
 # extras:
-#   code_hash: 7bb99a852cede3ca
+#   code_hash: 4de8cc9f37e27c16
 # @scry.entry.end
 """Run deterministic SDLC gates for Beads, Scry, TDD, UI PR media, and Git hooks."""
 
@@ -458,7 +458,7 @@ def check_tdd_commit_order(
             "--no-merges",
             "--reverse",
             "--name-only",
-            "--format=%H%x1f%s%x1f%x1e",
+            "--format=%x1e%H%x1f%s%x1f",
             f"{base_ref}..{head_ref}",
         ],
         cwd=repo_root,
@@ -474,7 +474,7 @@ def check_tdd_commit_order(
         stripped = record.strip()
         if not stripped:
             continue
-        parts = stripped.split("\x1f")
+        parts = stripped.split("\x1f", 2)
         if len(parts) < 2:
             continue
         files_text = parts[2] if len(parts) > 2 else ""
@@ -512,7 +512,7 @@ def check_bead_hierarchy(repo_root: Path = REPO_ROOT, bead_id: str = "") -> dict
         if current in seen:
             break
         seen.add(current)
-        ok, out = _run_step([bd_exe, "show", current, "--json"], cwd=repo_root)
+        ok, out = _run_step([bd_exe, "show", current, "--json"], cwd=repo_root, max_lines=None)
         if not ok:
             return {"name": "bead_hierarchy", "ok": False, "detail": out}
         try:

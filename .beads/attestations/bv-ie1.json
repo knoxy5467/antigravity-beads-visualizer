@@ -11,19 +11,13 @@
       ".agents/hooks/stop_gate.py": "c0a14d53b0975ae0b5cd874fbbe2c5534c4f26462e165e2a02ce4b890ed01865",
       "tools/opencode_acp_worker.py": "1fa55089c2fe36125fa68caac0feab835bda484276d4a14d7590aa75fece0029",
       "tools/scry_symbol_guard.py": "a5cb3cfca7a4a22378e964bdf44bed805c168b04170c487c2580711e1c67644e",
-      "tools/sdlc_gate.py": "bcad8a68ee5df6526af1cabedbb71236e4ea983b5a74b8dbe89fbe39eb17dc33"
+      "tools/sdlc_gate.py": "6693da889c1aeb8fb935c9bdbf8b9d972629bad0947524d7cacefe583303c051"
     },
     "model_id": "opencode-go/deepseek-v4.1-flash",
-    "session_id": "ses_db539fd70ffeIxVWPbsmRq69kR",
+    "session_id": "ses_db538219dffex73VMC6C4Z7n68",
     "stop_reason": "end_turn",
     "transport": "opencode-acp",
-    "tree_sha256": "110ef58dbe532b0a509650242b136f71f7358a080de144106149fcea76a09168"
-  },
-  "review": {
-    "reviewed_tree_sha256": "110ef58dbe532b0a509650242b136f71f7358a080de144106149fcea76a09168",
-    "reviewer_model": "flash_lite",
-    "subagent_conversation_id": "cfc589bc-0062-4b41-9f87-b7855cc4857f",
-    "verdict": "PASS"
+    "tree_sha256": "a1b1e79bc360ab46f421365d7e22769d36c5c2e750cf4fb5cde9313f61ebea2a"
   },
   "schema_version": 1
 }
