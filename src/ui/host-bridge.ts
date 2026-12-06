@@ -14,7 +14,7 @@
 //   - "How does host-bridge.ts switch between standalone HTTP and MCP App host calls?"
 //   - "src/ui/host-bridge.ts createHostBridge"
 // extras:
-//   code_hash: 5b8f589a093170c3
+//   code_hash: 63298dce6bc44b0e
 // @scry.entry.end
 
 import {
@@ -51,6 +51,7 @@ export interface HostBridge {
   fetchWorkspaces(): Promise<string[]>;
   fetchSnapshot(etag?: string, workspace?: string): Promise<SnapshotResponse>;
   fetchIssueComments(id: string, workspace?: string): Promise<BeadComment[]>;
+  fetchIssueDetails(id: string, workspace?: string): Promise<BeadIssue | null>;
   fetchSidecarStatus(): Promise<SidecarStateSnapshot>;
   resolveGate(gateId: string, reason: string, workspace?: string): Promise<string>;
   createGate(params: CreateGateParams & { workspace?: string }): Promise<string>;
@@ -223,6 +224,18 @@ function createEmbeddedMcpBridge(): HostBridge {
       });
       const data = parseToolPayload<{ comments?: BeadComment[] }>(result);
       return Array.isArray(data.comments) ? data.comments : [];
+    },
+
+    async fetchIssueDetails(id: string, workspace?: string): Promise<BeadIssue | null> {
+      const app = await getApp();
+      const args: Record<string, unknown> = { id };
+      if (workspace) args.workspace = workspace;
+      const result = await app.callServerTool({
+        name: 'beads_get_issue_details',
+        arguments: args,
+      });
+      const data = parseToolPayload<{ issue?: BeadIssue | null }>(result);
+      return data.issue ?? null;
     },
 
     async fetchSidecarStatus(): Promise<SidecarStateSnapshot> {
@@ -446,6 +459,20 @@ export function createHostBridge(): HostBridge {
       }
       const data = (await res.json()) as { comments?: BeadComment[] };
       return Array.isArray(data.comments) ? data.comments : [];
+    },
+
+    async fetchIssueDetails(id: string, workspace?: string): Promise<BeadIssue | null> {
+      const params = new URLSearchParams();
+      if (workspace) params.set('workspace', workspace);
+      const query = params.toString();
+      const res = await fetch(
+        `/api/issues/${encodeURIComponent(id)}/details${query ? `?${query}` : ''}`
+      );
+      if (!res.ok) {
+        throw new Error(await readHttpError(res));
+      }
+      const data = (await res.json()) as { issue?: BeadIssue | null };
+      return data.issue ?? null;
     },
 
     async fetchSidecarStatus(): Promise<SidecarStateSnapshot> {

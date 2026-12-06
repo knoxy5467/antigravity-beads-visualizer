@@ -14,7 +14,7 @@
 //   - "How does buildEpicTree nest meta-epics, sub-epics, and tasks?"
 //   - "src/core/graph.ts buildEpicTree"
 // extras:
-//   code_hash: 0b875a349abc1e3c
+//   code_hash: 775d9e137824936b
 // @scry.entry.end
 
 export interface BeadDependency {
@@ -51,6 +51,12 @@ export interface BeadIssue {
   dependencies?: BeadDependency[];
   comments?: BeadComment[];
   blocked_by?: string[];
+  close_reason?: string;
+  labels?: string[];
+  created_at?: string;
+  updated_at?: string;
+  closed_at?: string;
+  dependents?: BeadDependency[];
 }
 
 export interface IssueFilterState {

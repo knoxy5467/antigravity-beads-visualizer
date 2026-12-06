@@ -14,7 +14,7 @@
 //   - "How does inspector.ts render six-key notes and clickable dependency jump links?"
 //   - "src/ui/views/inspector.ts renderInspector"
 // extras:
-//   code_hash: 033725941c5e1c72
+//   code_hash: 22354a67ee0fb06b
 // @scry.entry.end
 
 import type { BeadComment, BeadIssue, BeadSnapshot } from '../../core/graph.js';
@@ -67,7 +67,16 @@ export function renderInspector(
   }
   bodyEl.appendChild(pills);
   appendField(bodyEl, 'Description', issue.description || 'No description.');
-  appendField(bodyEl, 'Acceptance', issue.acceptance_criteria || issue.acceptance || 'None');
+  const acceptance = issue.acceptance_criteria || issue.acceptance;
+  if (acceptance) {
+    appendField(bodyEl, 'Acceptance', acceptance);
+  }
+  if (issue.close_reason) {
+    appendField(bodyEl, 'Close Reason', issue.close_reason);
+  }
+  if (issue.labels && issue.labels.length > 0) {
+    appendField(bodyEl, 'Labels', issue.labels.join(', '));
+  }
 
   if (issue.design) {
     const specRow = document.createElement('p');
@@ -85,35 +94,40 @@ export function renderInspector(
   }
 
   const parsedNotes = parseSixKeyNotes(issue.notes);
-  const notesTitle = document.createElement('h4');
-  notesTitle.className = 'bv-section-title';
-  notesTitle.textContent = 'Six-Key Handoff Notes';
-  bodyEl.appendChild(notesTitle);
+  if (parsedNotes.hasStructuredKeys) {
+    const notesTitle = document.createElement('h4');
+    notesTitle.className = 'bv-section-title';
+    notesTitle.textContent = 'Six-Key Handoff Notes';
+    bodyEl.appendChild(notesTitle);
 
-  const notesGrid = document.createElement('div');
-  notesGrid.className = 'bv-notes-grid';
-  notesGrid.setAttribute('data-testid', 'inspector-notes-grid');
-  const noteRows: Array<[string, string | undefined]> = [
-    ['COMPLETED', parsedNotes.completed],
-    ['IN PROGRESS', parsedNotes.inProgress],
-    ['NEXT', parsedNotes.next],
-    ['BLOCKERS', parsedNotes.blockers],
-    ['KEY DECISION', parsedNotes.keyDecision],
-    ['REFERENCE', parsedNotes.reference],
-  ];
-  for (const [label, value] of noteRows) {
-    const cell = document.createElement('div');
-    cell.className = value ? 'bv-note-cell' : 'bv-note-cell is-empty';
-    const keyEl = document.createElement('span');
-    keyEl.className = 'bv-note-key';
-    keyEl.textContent = label;
-    const valEl = document.createElement('span');
-    valEl.className = 'bv-note-val';
-    valEl.textContent = value || 'None';
-    cell.append(keyEl, valEl);
-    notesGrid.appendChild(cell);
+    const notesGrid = document.createElement('div');
+    notesGrid.className = 'bv-notes-grid';
+    notesGrid.setAttribute('data-testid', 'inspector-notes-grid');
+    const noteRows: Array<[string, string]> = [
+      ['COMPLETED', parsedNotes.completed],
+      ['IN PROGRESS', parsedNotes.inProgress],
+      ['NEXT', parsedNotes.next],
+      ['BLOCKERS', parsedNotes.blockers],
+      ['KEY DECISION', parsedNotes.keyDecision],
+      ['REFERENCE', parsedNotes.reference],
+    ];
+    for (const [label, value] of noteRows) {
+      if (!value) continue;
+      const cell = document.createElement('div');
+      cell.className = 'bv-note-cell';
+      const keyEl = document.createElement('span');
+      keyEl.className = 'bv-note-key';
+      keyEl.textContent = label;
+      const valEl = document.createElement('span');
+      valEl.className = 'bv-note-val';
+      valEl.textContent = value;
+      cell.append(keyEl, valEl);
+      notesGrid.appendChild(cell);
+    }
+    bodyEl.appendChild(notesGrid);
+  } else if (parsedNotes.raw) {
+    appendField(bodyEl, 'Notes', parsedNotes.raw);
   }
-  bodyEl.appendChild(notesGrid);
 
   const issueById = new Map(snapshot.issues.map((item) => [item.id, item]));
   const deps = (issue.dependencies || []).filter((d) => d.depends_on_id);
@@ -141,20 +155,43 @@ export function renderInspector(
     bodyEl.appendChild(depWrap);
   }
 
-  const commentsDetails = document.createElement('details');
-  commentsDetails.open = true;
-  commentsDetails.className = 'bv-collapsible';
-  const commentsSummary = document.createElement('summary');
-  commentsSummary.textContent = `Comments (${comments.length})`;
-  commentsDetails.appendChild(commentsSummary);
+  const dependents = (issue.dependents || []).filter(
+    (d) => d.depends_on_id || d.issue_id || d.target
+  );
+  if (dependents.length > 0) {
+    const dependentTitle = document.createElement('h4');
+    dependentTitle.className = 'bv-section-title';
+    dependentTitle.textContent = 'Dependents';
+    bodyEl.appendChild(dependentTitle);
 
-  const list = document.createElement('ul');
-  list.className = 'bv-comments-list';
-  if (comments.length === 0) {
-    const emptyItem = document.createElement('li');
-    emptyItem.textContent = 'None';
-    list.appendChild(emptyItem);
-  } else {
+    const dependentWrap = document.createElement('div');
+    dependentWrap.className = 'bv-dep-links';
+    for (const dep of dependents) {
+      const targetId = (dep.depends_on_id || dep.issue_id || dep.target) as string;
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'bv-chip';
+      chip.setAttribute('data-testid', `inspector-dependent-link-${targetId}`);
+      chip.textContent = `${dep.type || 'relates-to'}: ${targetId}`;
+      const target = issueById.get(targetId);
+      if (target) {
+        chip.addEventListener('click', () => callbacks.onSelectIssue(target));
+      }
+      dependentWrap.appendChild(chip);
+    }
+    bodyEl.appendChild(dependentWrap);
+  }
+
+  if (comments.length > 0) {
+    const commentsDetails = document.createElement('details');
+    commentsDetails.open = true;
+    commentsDetails.className = 'bv-collapsible';
+    const commentsSummary = document.createElement('summary');
+    commentsSummary.textContent = `Comments (${comments.length})`;
+    commentsDetails.appendChild(commentsSummary);
+
+    const list = document.createElement('ul');
+    list.className = 'bv-comments-list';
     for (const c of comments) {
       const li = document.createElement('li');
       const author = c.author || 'unknown';
@@ -162,9 +199,9 @@ export function renderInspector(
       li.textContent = `${author}: ${bodyText}`;
       list.appendChild(li);
     }
+    commentsDetails.appendChild(list);
+    bodyEl.appendChild(commentsDetails);
   }
-  commentsDetails.appendChild(list);
-  bodyEl.appendChild(commentsDetails);
 
   const actionRow = document.createElement('div');
   actionRow.className = 'bv-inspector-actions';
