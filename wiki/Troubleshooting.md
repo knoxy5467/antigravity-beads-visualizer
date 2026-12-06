@@ -36,3 +36,20 @@ python -m tools.scry_symbol_guard verify-all
 **Cause:** GitHub creates the `.wiki.git` backing repository only after the first Wiki page exists on GitHub.
 
 **Fix:** Open the repository **Wiki** tab on GitHub once, create any initial page, and re-run the `Sync GitHub Wiki` workflow.
+
+<!-- @scry.entry
+id: wiki.troubleshooting~c78c4741
+kind: lesson
+summary: >-
+  Fixes for Dolt port 3307 errors, stale plugin bundles, stale Scry code hashes, and wiki sync failures.
+  Also: troubleshooting, dolt, plugin, scry, code-hash, wiki-sync
+status: active
+weight: 0.7
+tags: ["topic:docs", "docs", "scope:wiki", "wiki", "troubleshooting", "fixes"]
+rationale: >-
+  Captures verified failure causes and fixes so operators resolve common setup and sync errors fast.
+applies: diagnosing Dolt connectivity, refreshing stale plugins, restamping Scry hashes, fixing wiki sync
+seeded_questions:
+  - "How do I fix the Dolt server or stale plugin errors?"
+  - "wiki/Troubleshooting.md"
+@scry.entry.end -->

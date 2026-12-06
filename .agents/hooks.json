@@ -11,7 +11,7 @@
   "bv-sdlc-mutation-gate": {
     "PreToolUse": [
       {
-        "matcher": "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content|run_command",
+        "matcher": ".*",
         "hooks": [
           {
             "type": "command",
@@ -25,7 +25,7 @@
   "bv-sdlc-scry-sync": {
     "PostToolUse": [
       {
-        "matcher": "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content",
+        "matcher": "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content|mcp_agy-fast_fast_apply_edits|run_command",
         "hooks": [
           {
             "type": "command",
@@ -33,6 +33,25 @@
             "timeout": 30
           }
         ]
+      },
+      {
+        "matcher": "invoke_subagent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python hooks/post_tool_review.py",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  },
+  "bv-sdlc-post-invocation": {
+    "PostInvocation": [
+      {
+        "type": "command",
+        "command": "python hooks/post_tool_review.py",
+        "timeout": 30
       }
     ]
   },

@@ -58,6 +58,13 @@ This protocol applies when ending a Beads implementation workflow. It is subordi
 <!-- END BEADS INTEGRATION -->
 
 
+## SDLC Invariants
+
+- Create the multi-level epic hierarchy (`L0 -> L1 -> task`) before any code edit.
+- Use Red-before-Green TDD. Write the failing test first, then the production code. The `tdd-exempt:` bypass is not available.
+- Implement protected files only through `tools/opencode_acp_worker.py` (OpenCode ACP DeepSeek). Protected files are `src/`, `sidecars/`, `tools/`, `.agents/hooks/`, `.agents/hooks.json`, `.beads/hooks/`, and `.github/workflows/`. Hydrogen (`flash_lite`) reviews the result. Record it in the signed `.beads/attestations/<id>.json` file.
+- Add Scry records to all code, hooks, specs, docs, and wiki files. Use `scry_mint` for IDs, Scry entry blocks, `scry surface`, and `scry_symbol_guard`. Do not create ad-hoc `MEMORY.md` or `TODO.md` files.
+
 ## Build & Test
 
 ```bash
@@ -80,5 +87,5 @@ python -m tools.pii_guard tests/ docs/ README.md CONTRIBUTING.md test-results/
 
 - Write all project code and tests (`src/`, `sidecars/`, `tests/unit/`, `tests/e2e/`) in strict TypeScript (`.ts`).
 - Write all UI changes under `src/ui/` using Playwright TDD in `tests/e2e/*.spec.ts` first under `BEADS_TEST_ENV=synthetic`.
-- Add minted `@scry.entry` markers (`scry_mint`) to new files under `src/`, `tools/`, `docs/`, and `sidecars/`.
+- Add minted `@scry.entry` markers (`scry_mint`) to new files under `src/`, `tools/`, `docs/`, `sidecars/`, and `wiki/`.
 - Include `Beads-Issue: <id>` in every commit and pull request.
