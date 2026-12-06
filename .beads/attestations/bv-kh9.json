@@ -1,0 +1,15 @@
+{
+  "bead_id": "bv-kh9",
+  "implementation": {
+    "file_hashes": {
+      "src/ui/styles.css": "a9ac8331f2ec3ff0a091b147297942d378884dc45b4b5723869e48aa23d4ae67",
+      "src/ui/views/dag.ts": "887acce72e5715663d766019e46b975676f62a3bf819b8c3719ffe65d297b38b"
+    },
+    "model_id": "opencode-go/deepseek-v4.1-flash",
+    "session_id": "ses_db52ac662ffeqMIVhWAWNF23Ee",
+    "stop_reason": "end_turn",
+    "transport": "opencode-acp",
+    "tree_sha256": "c4e05812409ac7442fb843474d34c762b7311687f30a402688d0ca50c52f0d54"
+  },
+  "schema_version": 1
+}

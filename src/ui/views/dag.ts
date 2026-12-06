@@ -14,7 +14,7 @@
 //   - "How does dag.ts render typed shapes, clip node text, and pan/zoom the camera?"
 //   - "src/ui/views/dag.ts renderDagView"
 // extras:
-//   code_hash: b30cc7690025839a
+//   code_hash: 07882db98bdbd4b5
 // @scry.entry.end
 
 import {
@@ -86,6 +86,60 @@ function createShapeElement(shape: NodeShapeKind): SVGElement {
   return rect;
 }
 
+interface DagLegendEntry {
+  kind: NodeShapeKind;
+  label: string;
+  typeKey: string;
+}
+
+const DAG_LEGEND_ENTRIES: DagLegendEntry[] = [
+  { kind: 'hexagon', label: 'Epic', typeKey: 'epic' },
+  { kind: 'rect', label: 'Task', typeKey: 'task' },
+  { kind: 'diamond', label: 'Gate', typeKey: 'gate' },
+  { kind: 'octagon', label: 'Bug', typeKey: 'bug' },
+  { kind: 'pill', label: 'Feature', typeKey: 'feature' },
+  { kind: 'dashed-rect', label: 'Chore', typeKey: 'chore' },
+];
+
+function createLegendIconSvg(kind: NodeShapeKind): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 22 14');
+  svg.setAttribute('width', '22');
+  svg.setAttribute('height', '14');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.classList.add('bv-dag-legend-svg');
+
+  let shape: SVGElement;
+  if (kind === 'hexagon') {
+    shape = document.createElementNS(SVG_NS, 'polygon');
+    shape.setAttribute('points', '5,1 17,1 21,7 17,13 5,13 1,7');
+  } else if (kind === 'diamond') {
+    shape = document.createElementNS(SVG_NS, 'polygon');
+    shape.setAttribute('points', '11,0 21,7 11,14 1,7');
+  } else if (kind === 'octagon') {
+    shape = document.createElementNS(SVG_NS, 'polygon');
+    shape.setAttribute('points', '4,1 18,1 21,4 21,10 18,13 4,13 1,10 1,4');
+  } else {
+    const rect = document.createElementNS(SVG_NS, 'rect');
+    rect.setAttribute('x', '1');
+    rect.setAttribute('y', '1');
+    rect.setAttribute('width', '20');
+    rect.setAttribute('height', '12');
+    if (kind === 'pill') {
+      rect.setAttribute('rx', '6');
+    } else {
+      rect.setAttribute('rx', '2');
+      if (kind === 'dashed-rect') {
+        rect.setAttribute('stroke-dasharray', '3 2');
+      }
+    }
+    shape = rect;
+  }
+  shape.classList.add('bv-dag-legend-shape');
+  svg.appendChild(shape);
+  return svg;
+}
+
 function truncateText(text: string, maxChars: number): string {
   if (text.length <= maxChars) return text;
   return `${text.slice(0, Math.max(4, maxChars - 3))}...`;
@@ -113,7 +167,7 @@ export function renderDagView(
   }
 
   const toolbar = document.createElement('div');
-  toolbar.className = 'bv-subtoolbar';
+  toolbar.className = 'bv-subtoolbar bv-dag-toolbar';
 
   const scopeGroup = document.createElement('div');
   scopeGroup.className = 'bv-scope-group';
@@ -213,9 +267,6 @@ export function renderDagView(
     filterGroup.appendChild(label);
   }
 
-  const zoomGroup = document.createElement('div');
-  zoomGroup.className = 'bv-zoom-group';
-
   const zoomOutBtn = document.createElement('button');
   zoomOutBtn.type = 'button';
   zoomOutBtn.className = 'bv-btn bv-btn-sm';
@@ -271,13 +322,33 @@ export function renderDagView(
   countBadge.className = 'bv-badge';
   countBadge.setAttribute('data-testid', 'dag-match-count');
   countBadge.textContent = `Showing ${scopedIssues.length} / ${snapshot.issues.length}`;
-  zoomGroup.append(zoomOutBtn, zoomLabel, zoomInBtn, zoomResetBtn, zoomFitBtn, countBadge);
 
-  const legend = document.createElement('div');
-  legend.className = 'bv-dag-legend';
-  legend.textContent = 'Shapes: Hexagon = Epic | Rect = Task | Diamond = Gate | Octagon = Bug | Pill = Feature | Dashed = Chore';
+  const controlsOverlay = document.createElement('div');
+  controlsOverlay.className = 'bv-dag-controls-overlay';
+  controlsOverlay.setAttribute('aria-label', 'DAG zoom controls');
+  controlsOverlay.append(zoomOutBtn, zoomLabel, zoomInBtn, zoomFitBtn, zoomResetBtn);
+  controlsOverlay.addEventListener('pointerdown', (event) => {
+    event.stopPropagation();
+  });
 
-  toolbar.append(scopeGroup, filterGroup, zoomGroup, legend);
+  const legendOverlay = document.createElement('div');
+  legendOverlay.className = 'bv-dag-legend-overlay';
+  legendOverlay.setAttribute('data-testid', 'dag-legend');
+  legendOverlay.setAttribute('aria-label', 'DAG shape legend');
+  for (const entry of DAG_LEGEND_ENTRIES) {
+    const chip = document.createElement('span');
+    chip.className = `bv-dag-legend-chip bv-dag-legend-${entry.typeKey}`;
+    const label = document.createElement('span');
+    label.className = 'bv-dag-legend-label';
+    label.textContent = entry.label;
+    chip.append(createLegendIconSvg(entry.kind), label);
+    legendOverlay.appendChild(chip);
+  }
+  legendOverlay.addEventListener('pointerdown', (event) => {
+    event.stopPropagation();
+  });
+
+  toolbar.append(scopeGroup, filterGroup, countBadge);
   container.appendChild(toolbar);
 
   const layout = buildDagLayout(scopedIssues, state.layoutMode);
@@ -562,5 +633,6 @@ export function renderDagView(
   });
 
   scrollWrap.appendChild(svg);
+  scrollWrap.append(controlsOverlay, legendOverlay);
   container.appendChild(scrollWrap);
 }
