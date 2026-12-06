@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  formatInlineQuoteBlocks,
   formatInlineQuotesPayload,
   parseToolPayload,
   readHttpError,
@@ -103,4 +104,31 @@ test('formatInlineQuotesPayload stacks multiple quotes with inlined comments in 
   assert.match(formatted, /Comment: Fix the timeout\./);
   assert.match(formatted, /\[Quote: bv-task-2\]/);
   assert.match(formatted, /> Second excerpt text\./);
+});
+
+test('formatInlineQuoteBlocks returns one text content block per active quote item', () => {
+  assert.deepEqual(formatInlineQuoteBlocks([]), []);
+
+  const blocks = formatInlineQuoteBlocks([
+    {
+      id: 'q-1',
+      label: 'bv-task-1',
+      excerpt: 'First excerpt text.',
+      comment: 'Fix the timeout.',
+    },
+    {
+      id: 'q-2',
+      label: 'bv-task-2',
+      excerpt: 'Second excerpt text.',
+      comment: '',
+    },
+  ]);
+
+  assert.equal(blocks.length, 2);
+  assert.equal(blocks[0]?.type, 'text');
+  assert.match(blocks[0]?.text ?? '', /\[Quote: bv-task-1\]/);
+  assert.match(blocks[0]?.text ?? '', /Comment: Fix the timeout\./);
+  assert.equal(blocks[1]?.type, 'text');
+  assert.match(blocks[1]?.text ?? '', /\[Quote: bv-task-2\]/);
+  assert.doesNotMatch(blocks[1]?.text ?? '', /First excerpt text\./);
 });
