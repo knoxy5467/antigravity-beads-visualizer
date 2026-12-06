@@ -1,7 +1,27 @@
+# @scry.entry
+# id: hooks.session-start~d6cf1699
+# kind: code
+# summary: >-
+#   Antigravity SessionStart hook that primes Beads and Dolt status, sidecar liveness, and a
+#   fresh Scry index before the first turn.
+#   Also: session_start, hooks, beads, scry, priming
+# status: active
+# weight: 0.85
+# tags: ["topic:workflow", "workflow", "scope:hooks", "hooks", "scry", "beads"]
+# rationale: >-
+#   Gives every new session current architecture context and compact SDLC status so agents do
+#   not start from a stale Scry index.
+# applies: handling SessionStart events, priming Beads and Scry context
+# seeded_questions:
+#   - "How does session_start.py keep the Scry index fresh at session start?"
+# extras:
+#   code_hash: 489e7526b6d14734
+# @scry.entry.end
 """Antigravity SessionStart hook for Beads and Scry priming."""
 
 from __future__ import annotations
 
+import os
 import shutil
 import socket
 import subprocess
@@ -15,6 +35,7 @@ if str(HOOKS_DIR) not in sys.path:
 from _common import (  # noqa: E402
     REPO_ROOT,
     emit_json,
+    find_scry_executable,
     get_in_progress_beads,
     get_ready_count,
     has_beads_workspace,
@@ -41,6 +62,30 @@ def _ensure_git_hooks_path(repo_root: Path = REPO_ROOT) -> None:
     )
 
 
+def _refresh_scry_surface(repo_root: Path = REPO_ROOT) -> None:
+    """Run `scry surface` so the Scry index is fresh at session start."""
+    if not (repo_root / "agent" / "drivers").exists():
+        return
+    scry_exe = find_scry_executable()
+    if not scry_exe:
+        return
+    env = dict(os.environ)
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
+    try:
+        subprocess.run(
+            [scry_exe, "surface"],
+            cwd=str(repo_root),
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return
+
+
 def _dolt_reachable(port: int = 3307) -> bool:
     """Return True when loopback Dolt SQL server accepts TCP connections."""
     try:
@@ -53,6 +98,7 @@ def _dolt_reachable(port: int = 3307) -> bool:
 def build_session_message(repo_root: Path = REPO_ROOT) -> str:
     """Build compact ASD-STE100 SDLC status message for SessionStart."""
     _ensure_git_hooks_path(repo_root)
+    _refresh_scry_surface(repo_root)
     sync_txt = "local"
     if has_beads_workspace(repo_root):
         rc, _out, _err = run_bd(["dolt", "pull"], cwd=repo_root, timeout=8)

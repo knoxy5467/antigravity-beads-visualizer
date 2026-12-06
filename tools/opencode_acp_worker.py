@@ -14,7 +14,7 @@
 #   - "How does tools/opencode_acp_worker.py run opencode acp with DeepSeek and sign attestations?"
 #   - "tools.opencode_acp_worker run_opencode_acp_worker"
 # extras:
-#   code_hash: 5bde5d115aa4b514
+#   code_hash: cf809a08bd8240af
 # @scry.entry.end
 """Run headless OpenCode ACP DeepSeek workers and record signed attestations."""
 
@@ -137,6 +137,25 @@ def stamp_scry_if_available(repo_root: Path) -> None:
         text=True,
         timeout=30,
         check=False,
+    )
+
+
+def surface_scry_if_available(repo_root: Path) -> None:
+    """Refresh the local Scry project DB surface after stamping code hashes."""
+    if not (repo_root / "agent" / "drivers").exists():
+        return
+    scry_exe = shutil.which("scry")
+    if not scry_exe:
+        return
+    env = {**os.environ, "PYTHONUTF8": "1"}
+    subprocess.run(
+        [scry_exe, "surface"],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+        env=env,
     )
 
 
@@ -301,6 +320,7 @@ def run_opencode_acp_worker(
             proc.kill()
 
     stamp_scry_if_available(repo_root)
+    surface_scry_if_available(repo_root)
 
     if verify_cmd:
         vproc = subprocess.run(

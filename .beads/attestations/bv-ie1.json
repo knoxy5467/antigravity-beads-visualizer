@@ -1,0 +1,29 @@
+{
+  "bead_id": "bv-ie1",
+  "implementation": {
+    "file_hashes": {
+      ".agents/hooks.json": "a5ea16c766c2d8bb8257fb4ba318c3ff111444d14122dd6ee12789a2dd1b5ee1",
+      ".agents/hooks/_common.py": "4c35e8ad9b0b114627b2c7288dcb039abb39ec669de90cb4a37dda474fb1e99d",
+      ".agents/hooks/post_tool_review.py": "8538fc1203634f0a1f1e23d7c11e475e24a19d58c2b5a465fdce01f4edec0238",
+      ".agents/hooks/post_tool_scry.py": "1d6910f54886f0df6b57edef36a430c64dde21c21700bcba75baa0ac54c8a60a",
+      ".agents/hooks/pre_tool_gate.py": "715ae1fda90ceccf05f8bc45fdba04dc130681b017d7a92495278c7f3b487db5",
+      ".agents/hooks/session_start.py": "3371674a9ab83c08db4844f3ed320228032f2eb4a58a1eb06185e6d185d7fdba",
+      ".agents/hooks/stop_gate.py": "c0a14d53b0975ae0b5cd874fbbe2c5534c4f26462e165e2a02ce4b890ed01865",
+      "tools/opencode_acp_worker.py": "1fa55089c2fe36125fa68caac0feab835bda484276d4a14d7590aa75fece0029",
+      "tools/scry_symbol_guard.py": "a5cb3cfca7a4a22378e964bdf44bed805c168b04170c487c2580711e1c67644e",
+      "tools/sdlc_gate.py": "6693da889c1aeb8fb935c9bdbf8b9d972629bad0947524d7cacefe583303c051"
+    },
+    "model_id": "opencode-go/deepseek-v4.1-flash",
+    "session_id": "ses_db538219dffex73VMC6C4Z7n68",
+    "stop_reason": "end_turn",
+    "transport": "opencode-acp",
+    "tree_sha256": "a1b1e79bc360ab46f421365d7e22769d36c5c2e750cf4fb5cde9313f61ebea2a"
+  },
+  "review": {
+    "reviewed_tree_sha256": "a1b1e79bc360ab46f421365d7e22769d36c5c2e750cf4fb5cde9313f61ebea2a",
+    "reviewer_model": "flash_lite",
+    "subagent_conversation_id": "0e0779e3-73ea-4ef9-a79b-6daed16eff0b",
+    "verdict": "PASS"
+  },
+  "schema_version": 1
+}

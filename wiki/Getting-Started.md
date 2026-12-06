@@ -55,3 +55,20 @@ npm run start:standalone
 # Synthetic mode (zero local PII, no bd calls)
 BEADS_TEST_ENV=synthetic BEADS_FIXTURE_PATH=tests/fixtures/synthetic-beads.json npm run start:standalone
 ```
+
+<!-- @scry.entry
+id: wiki.getting-started~42904a91
+kind: spec
+summary: >-
+  Install, build, plugin-sync, Dolt startup, and standalone or synthetic run steps for new users.
+  Also: getting-started, install, plugin, dolt, standalone, synthetic
+status: active
+weight: 0.7
+tags: ["topic:docs", "docs", "scope:wiki", "wiki", "install", "setup"]
+rationale: >-
+  Defines the verified setup sequence so contributors reach a working plugin and Dolt server quickly.
+applies: installing the plugin, building from source, starting Dolt, running standalone or synthetic mode
+seeded_questions:
+  - "How do I install and run the Beads Visualizer?"
+  - "wiki/Getting-Started.md"
+@scry.entry.end -->

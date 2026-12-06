@@ -30,4 +30,21 @@ node dist/plugin/bin/bd-ctl.mjs takeover <bead-id>
 node dist/plugin/bin/bd-ctl.mjs pause <epic-id>
 node dist/plugin/bin/bd-ctl.mjs resume <epic-id>
 node dist/plugin/bin/bd-ctl.mjs dispute <bead-id> "Reason"
+
+<!-- @scry.entry
+id: wiki.autonomous-sidecar~2d7410fe
+kind: design
+summary: >-
+  Design of the beads-gatekeeper sidecar state machine, gate runner, and bd-ctl IPC CLI.
+  Also: sidecar, beads-gatekeeper, bd-ctl, state-machine, gate-runner, ipc
+status: active
+weight: 0.7
+tags: ["topic:workflow", "workflow", "scope:wiki", "wiki", "sidecar", "bd-ctl"]
+rationale: >-
+  Records the deterministic sidecar states and IPC commands that operators and agents rely on.
+applies: operating beads-gatekeeper, using bd-ctl, debugging sidecar recovery
+seeded_questions:
+  - "How does the beads-gatekeeper sidecar state machine work?"
+  - "wiki/Autonomous-Sidecar-and-bd-ctl.md"
+@scry.entry.end -->
 ```

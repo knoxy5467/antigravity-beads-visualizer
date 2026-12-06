@@ -14,7 +14,7 @@
 #   - "How does pr-gate enforce TDD and UI PR media evidence?"
 #   - "tools.sdlc_gate green-bar pr-gate"
 # extras:
-#   code_hash: 5577a207517b3637
+#   code_hash: 4de8cc9f37e27c16
 # @scry.entry.end
 """Run deterministic SDLC gates for Beads, Scry, TDD, UI PR media, and Git hooks."""
 
@@ -36,6 +36,7 @@ from typing import Any, cast
 
 import yaml
 
+from tools.attestation import is_protected_code_path, verify_attestation
 from tools.pii_guard import scan_paths, scan_text
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -43,7 +44,16 @@ BEADS_TRAILER_RE = re.compile(r"Beads-Issue:\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
 REVIEW_BLOCKER_LINE_RE = re.compile(r"^\s*Review-Blocker:(.*)$")
 BEAD_ID_VALUE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
-SCRY_REQUIRED_PREFIXES = ("src/", "tools/", "docs/", "sidecars/")
+SCRY_REQUIRED_PREFIXES = (
+    "src/",
+    "tools/",
+    "docs/",
+    "sidecars/",
+    ".agents/hooks/",
+    "specs/",
+    "wiki/",
+    ".agents/agents/",
+)
 SCRY_REQUIRED_SUFFIXES = frozenset({".py", ".js", ".mjs", ".ts", ".md"})
 SCRY_REQUIRED_KEYS = ("id", "kind", "summary", "status")
 SCRY_DB_REL_PATH = Path("agent/drivers/@local/scry/data/project.db")
@@ -69,6 +79,8 @@ PROTECTED_REMOTE_REFS = frozenset({"refs/heads/main", "refs/heads/master"})
 MERGE_COMMIT_RE = re.compile(r"^(?:Merge (?:branch|remote-tracking branch|pull request)|Revert |fixup! |squash! )")
 
 PROD_CODE_PREFIXES = ("src/", "tools/", "sidecars/")
+TDD_COMMIT_PROD_PREFIXES = ("src/", "sidecars/", "tools/", ".agents/hooks/")
+ADHOC_MEMORY_FILENAMES = frozenset({"MEMORY.MD", "TODO.MD", "NOTES.MD", "CONTEXT.MD", "SCRATCHPAD.MD"})
 PROD_CODE_SUFFIXES = frozenset({".py", ".js", ".mjs", ".ts", ".html", ".css"})
 TS_ONLY_DIRS = ("src", "sidecars", "tests/unit", "tests/e2e")
 FORBIDDEN_PROJECT_SUFFIXES = frozenset({".py", ".js", ".mjs"})
@@ -408,9 +420,7 @@ def run_formula_check(repo_root: Path = REPO_ROOT, require_bd: bool = False) -> 
 
 
 def evaluate_tdd_gate(changed_paths: list[str], pr_body: str = "") -> dict[str, Any]:
-    """Verify production code edits include test file edits unless tdd-exempt."""
-    if "tdd-exempt:" in pr_body.lower():
-        return {"name": "tdd_gate", "ok": True, "detail": "explicitly exempt"}
+    """Verify production code edits include test file edits."""
     prod_changed = [
         p for p in changed_paths if p.startswith(PROD_CODE_PREFIXES) and Path(p).suffix.lower() in PROD_CODE_SUFFIXES
     ]
@@ -433,6 +443,141 @@ def evaluate_tdd_gate(changed_paths: list[str], pr_body: str = "") -> dict[str, 
                 "detail": f"UI code changed without Playwright E2E spec under tests/e2e/: {', '.join(ui_changed[:5])}",
             }
     return {"name": "tdd_gate", "ok": True, "detail": f"{len(test_changed)} test files updated"}
+
+
+def check_tdd_commit_order(
+    repo_root: Path = REPO_ROOT,
+    base_ref: str = "origin/main",
+    head_ref: str = "HEAD",
+) -> dict[str, Any]:
+    """Verify a test commit precedes or accompanies the first production commit."""
+    ok, out = _run_step(
+        [
+            "git",
+            "log",
+            "--no-merges",
+            "--reverse",
+            "--name-only",
+            "--format=%x1e%H%x1f%s%x1f",
+            f"{base_ref}..{head_ref}",
+        ],
+        cwd=repo_root,
+        max_lines=None,
+    )
+    if not ok:
+        return {"name": "tdd_commit_order", "ok": False, "detail": out}
+
+    first_prod: int | None = None
+    first_test: int | None = None
+    index = 0
+    for record in out.split("\x1e"):
+        stripped = record.strip()
+        if not stripped:
+            continue
+        parts = stripped.split("\x1f", 2)
+        if len(parts) < 2:
+            continue
+        files_text = parts[2] if len(parts) > 2 else ""
+        files = [f.strip().replace("\\", "/") for f in files_text.splitlines() if f.strip()]
+        if first_prod is None and any(f.startswith(TDD_COMMIT_PROD_PREFIXES) for f in files):
+            first_prod = index
+        if first_test is None and any(f.startswith("tests/") for f in files):
+            first_test = index
+        index += 1
+
+    if first_prod is None:
+        return {"name": "tdd_commit_order", "ok": True, "detail": "no production code commits"}
+    if first_test is None or first_test > first_prod:
+        return {
+            "name": "tdd_commit_order",
+            "ok": False,
+            "detail": "Production code commit precedes the first test commit.",
+        }
+    return {"name": "tdd_commit_order", "ok": True, "detail": f"test commit at index {first_test}"}
+
+
+def check_bead_hierarchy(repo_root: Path = REPO_ROOT, bead_id: str = "") -> dict[str, Any]:
+    """Verify a task bead has >= 2 ancestor epics (L0 -> L1 -> task)."""
+    if not bead_id:
+        return {"name": "bead_hierarchy", "ok": False, "detail": "No bead id provided."}
+    try:
+        bd_exe = find_bd_executable()
+    except FileNotFoundError:
+        bd_exe = "bd"
+
+    seen: set[str] = set()
+    current = bead_id
+    epic_depth = 0
+    for step in range(8):
+        if current in seen:
+            break
+        seen.add(current)
+        ok, out = _run_step([bd_exe, "show", current, "--json"], cwd=repo_root, max_lines=None)
+        if not ok:
+            return {"name": "bead_hierarchy", "ok": False, "detail": out}
+        try:
+            data = json.loads(out)
+        except json.JSONDecodeError:
+            return {"name": "bead_hierarchy", "ok": False, "detail": f"bd show {current} returned non-JSON."}
+        item = data[0] if isinstance(data, list) and data else data
+        if not isinstance(item, dict):
+            return {"name": "bead_hierarchy", "ok": False, "detail": f"Unexpected bd show output for {current}."}
+        if step > 0 and item.get("issue_type") == "epic":
+            epic_depth += 1
+
+        parent_id = str(item.get("parent") or "").strip()
+        if not parent_id:
+            for dep in item.get("dependencies") or []:
+                if isinstance(dep, dict) and dep.get("type") == "parent-child":
+                    parent_id = str(dep.get("depends_on_id") or "").strip()
+                    if parent_id:
+                        break
+        if not parent_id:
+            break
+        current = parent_id
+
+    ok = epic_depth >= 2
+    return {
+        "name": "bead_hierarchy",
+        "ok": ok,
+        "detail": f"{epic_depth} ancestor epics" if ok else f"requires >= 2 ancestor epics; found {epic_depth}",
+    }
+
+
+def check_cross_family_attestation(
+    repo_root: Path = REPO_ROOT,
+    bead_id: str = "",
+    changed_paths: list[str] | None = None,
+    require_review: bool = True,
+) -> dict[str, Any]:
+    """Verify DeepSeek ACP and Hydrogen review attestation for protected files."""
+    protected = [p for p in (changed_paths or []) if is_protected_code_path(p)]
+    if not protected:
+        return {"name": "cross_family_attestation", "ok": True, "detail": "no protected files changed"}
+    result = verify_attestation(
+        repo_root,
+        bead_id,
+        protected,
+        require_local_hmac=True,
+        require_review=require_review,
+    )
+    return {
+        "name": "cross_family_attestation",
+        "ok": bool(result.get("ok")),
+        "detail": str(result.get("detail") or ""),
+    }
+
+
+def check_no_adhoc_memory_files(changed_paths: list[str]) -> dict[str, Any]:
+    """Reject tracked ad hoc memory files such as MEMORY.md or TODO.md."""
+    violations = [
+        p for p in changed_paths if Path(p.replace("\\", "/")).name.upper() in ADHOC_MEMORY_FILENAMES
+    ]
+    return {
+        "name": "no_adhoc_memory_files",
+        "ok": not violations,
+        "detail": "clean" if not violations else ", ".join(violations),
+    }
 
 
 def check_ui_pr_evidence(changed_paths: list[str], pr_body: str = "") -> dict[str, Any]:
@@ -539,6 +684,35 @@ def run_git_commit_msg(msg_file: Path, repo_root: Path = REPO_ROOT) -> dict[str,
     }
 
 
+def _active_in_progress_bead(repo_root: Path) -> str:
+    """Return the first in_progress Bead ID, or an empty string when unavailable."""
+    try:
+        bd_exe = find_bd_executable()
+    except FileNotFoundError:
+        return ""
+    ok, out = _run_step([bd_exe, "list", "--status", "in_progress", "--json"], cwd=repo_root, max_lines=None)
+    if not ok:
+        return ""
+    try:
+        data = json.loads(out)
+    except json.JSONDecodeError:
+        return ""
+    if isinstance(data, dict):
+        items = data.get("issues") or data.get("beads") or []
+    elif isinstance(data, list):
+        items = data
+    else:
+        items = []
+    if not isinstance(items, list):
+        return ""
+    for item in items:
+        if isinstance(item, dict):
+            bead_id = str(item.get("id") or "").strip()
+            if bead_id:
+                return bead_id
+    return ""
+
+
 def run_git_pre_commit(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
     """Run fast staged checks for the Git pre-commit hook."""
     checks: list[dict[str, Any]] = [
@@ -576,6 +750,28 @@ def run_git_pre_commit(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
         ruff_exe = _venv_tool(repo_root, "ruff")
         ok_ruff, ruff_out = _run_step([ruff_exe, "check", *py_staged], cwd=repo_root)
         checks.append({"name": "ruff", "ok": ok_ruff, "detail": "passed" if ok_ruff else ruff_out})
+
+    checks.append(check_no_adhoc_memory_files(staged))
+    protected_staged = [p for p in staged if is_protected_code_path(p)]
+    if protected_staged:
+        active_bead = _active_in_progress_bead(repo_root)
+        if active_bead:
+            ok_branch, branch_raw = _run_step(
+                ["git", "diff", "--name-only", "origin/main..HEAD"], cwd=repo_root, max_lines=None
+            )
+            branch_changed = (
+                [line.strip().replace("\\", "/") for line in branch_raw.splitlines() if line.strip()]
+                if ok_branch
+                else []
+            )
+            branch_protected = sorted(
+                {p for p in staged + branch_changed if is_protected_code_path(p)}
+            )
+            checks.append(
+                check_cross_family_attestation(
+                    repo_root, active_bead, branch_protected, require_review=False
+                )
+            )
     return {"ok": all(bool(c["ok"]) for c in checks), "checks": checks}
 
 
@@ -589,6 +785,7 @@ def run_git_pre_push(
         check_no_push_to_main(repo_root=repo_root, push_refs=push_refs),
         check_no_forbidden_tracked(repo_root=repo_root),
         check_scry_db_hygiene(repo_root=repo_root),
+        check_tdd_commit_order(repo_root=repo_root),
     ]
     ok_ref, _ = _run_step(["git", "rev-parse", "--verify", "origin/main"], cwd=repo_root)
     if ok_ref:
@@ -600,7 +797,23 @@ def run_git_pre_push(
                 "detail": "clean" if ok_merge else merge_out,
             }
         )
-        checks.append(check_single_bead_scope(repo_root=repo_root))
+        scope = check_single_bead_scope(repo_root=repo_root)
+        checks.append(scope)
+        bead_id = str(scope.get("detail") or "")
+        if scope.get("ok") and bead_id and bead_id != "no commits in range":
+            ok_changed, changed_out = _run_step(
+                ["git", "diff", "--name-only", "origin/main..HEAD"], cwd=repo_root, max_lines=None
+            )
+            changed_paths = [
+                line.strip().replace("\\", "/") for line in changed_out.splitlines() if line.strip()
+            ]
+            if ok_changed and any(is_protected_code_path(p) for p in changed_paths):
+                checks.append(
+                    check_cross_family_attestation(
+                        repo_root, bead_id, changed_paths, require_review=True
+                    )
+                )
+                checks.append(check_bead_hierarchy(repo_root, bead_id))
     ok_py, py_out = _run_step([py_exe, "-m", "pytest", "tests/python/"], cwd=repo_root)
     checks.append({"name": "pytest", "ok": ok_py, "detail": "passed" if ok_py else py_out})
     if (repo_root / "tsconfig.json").is_file():
@@ -626,9 +839,11 @@ def run_pr_gate(
     ]
     scope = check_single_bead_scope(repo_root, base_ref, head_ref, pr_body)
     checks.append(scope)
-
-    if verify_beads_exist and scope.get("ok") and scope.get("detail") != "no commits in range":
+    bead_id = ""
+    if scope.get("ok") and scope.get("detail") and scope.get("detail") != "no commits in range":
         bead_id = str(scope["detail"])
+
+    if verify_beads_exist and bead_id:
         bd_exe = find_bd_executable()
         ok_bd, bd_out = _run_step([bd_exe, "show", bead_id, "--json"], cwd=repo_root)
         checks.append(
@@ -638,6 +853,7 @@ def run_pr_gate(
                 "detail": bead_id if ok_bd else bd_out,
             }
         )
+        checks.append(check_bead_hierarchy(repo_root, bead_id))
 
     ok_diff, diff_out = _run_step(
         ["git", "diff", "--name-only", f"{base_ref}...{head_ref}"], cwd=repo_root, max_lines=None
@@ -660,6 +876,12 @@ def run_pr_gate(
     )
     checks.append(evaluate_tdd_gate(changed, pr_body))
     checks.append(check_ui_pr_evidence(changed, pr_body))
+    checks.append(check_no_adhoc_memory_files(changed))
+    checks.append(check_tdd_commit_order(repo_root, base_ref, head_ref))
+    if scope.get("ok") and bead_id:
+        checks.append(
+            check_cross_family_attestation(repo_root, bead_id, changed, require_review=True)
+        )
 
     pii_paths = [repo_root / p for p in changed if (repo_root / p).is_file()]
     ok_pii, pii_findings = scan_paths(pii_paths)

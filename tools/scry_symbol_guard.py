@@ -15,7 +15,7 @@
 #   - "How does scry_symbol_guard.py verify @scry.entry blocks and extras.code_hash in CI?"
 #   - "tools.scry_symbol_guard verify_file verify_diff verify_all"
 # extras:
-#   code_hash: 76e820d1db773023
+#   code_hash: 291aaab1a4337eb8
 # @scry.entry.end
 """Canonical code hashing and @scry.entry verification for TypeScript and Python."""
 
@@ -33,7 +33,7 @@ from typing import Any
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-SCRY_SOURCE_PREFIXES = ("src/", "sidecars/", "tools/")
+SCRY_SOURCE_PREFIXES = ("src/", "sidecars/", "tools/", ".agents/hooks/")
 SCRY_SOURCE_SUFFIXES = frozenset({".ts", ".py"})
 SCRY_REQUIRED_KEYS = ("id", "kind", "summary", "status")
 

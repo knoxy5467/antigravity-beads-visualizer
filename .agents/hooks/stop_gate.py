@@ -1,3 +1,22 @@
+# @scry.entry
+# id: hooks.stop-gate~98cac95d
+# kind: code
+# summary: >-
+#   Antigravity Stop hook that blocks turn end on forbidden staged caches, missing Playwright
+#   E2E coverage, blank bead notes, or a task without L0 -> L1 -> task epic ancestry.
+#   Also: stop_gate, hooks, beads, tdd, epics
+# status: active
+# weight: 0.9
+# tags: ["topic:workflow", "workflow", "scope:hooks", "hooks", "gate", "beads", "tdd"]
+# rationale: >-
+#   Enforces SDLC hygiene at turn end so dirty work cannot stop without E2E evidence, six-key
+#   notes, and a multi-level epic hierarchy.
+# applies: handling Stop events, enforcing staged-file, TDD, and epic ancestry hygiene
+# seeded_questions:
+#   - "How does stop_gate.py enforce multi-level epic ancestry and E2E coverage at turn end?"
+# extras:
+#   code_hash: e6e4d8d1750f5c3c
+# @scry.entry.end
 """Antigravity Stop hook enforcing staged cache safety and bead handoff notes."""
 
 from __future__ import annotations
@@ -16,6 +35,7 @@ from _common import (  # noqa: E402
     get_git_status_porcelain,
     get_in_progress_beads,
     get_staged_files,
+    has_multi_level_epic,
     is_exempt_path,
     read_hook_input,
     record_gate_hook_event,
@@ -30,6 +50,8 @@ FORBIDDEN_STAGED_PREFIXES = (
     "agent/drivers/@local/scry/runtime/",
 )
 
+ANCESTRY_UNREADABLE_HINTS = ("unable to read", "not found")
+
 
 def _porcelain_path(line: str) -> str:
     """Extract target file path from a git status --porcelain line."""
@@ -37,6 +59,12 @@ def _porcelain_path(line: str) -> str:
     if " -> " in raw:
         raw = raw.split(" -> ", 1)[1].strip()
     return raw.strip('"')
+
+
+def _ancestry_blocking(reason: str) -> bool:
+    """Return True when ancestry is confirmed flat rather than merely unreadable."""
+    lowered = reason.lower()
+    return not any(hint in lowered for hint in ANCESTRY_UNREADABLE_HINTS)
 
 
 def evaluate_stop(payload: dict[str, Any], repo_root: Path = REPO_ROOT) -> dict[str, Any]:
@@ -67,6 +95,13 @@ def evaluate_stop(payload: dict[str, Any], repo_root: Path = REPO_ROOT) -> dict[
         reachable, active, _err = get_in_progress_beads(repo_root, use_cache=False)
         if reachable and active and all(not str(b.get("notes") or "").strip() for b in active):
             violations.append("Record six-key notes on your active bead or close it before stopping.")
+
+        if reachable and active:
+            ok, reason = has_multi_level_epic(repo_root, str(active[0].get("id") or ""))
+            if not ok and _ancestry_blocking(reason):
+                violations.append(
+                    reason or "Bead requires >= 2 ancestor epics (L0 -> L1 -> task)."
+                )
 
     if violations:
         record_gate_hook_event(

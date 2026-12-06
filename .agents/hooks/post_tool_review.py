@@ -12,6 +12,8 @@
 # applies: handling PostToolUse invoke_subagent, handling PostInvocation transcript verification
 # seeded_questions:
 #   - "How does post_tool_review.py verify Hydrogen flash_lite reviews from transcript.jsonl?"
+# extras:
+#   code_hash: 333fa3debd8f57ac
 # @scry.entry.end
 """Record Hydrogen flash_lite launches and verify host transcript PASS verdicts."""
 

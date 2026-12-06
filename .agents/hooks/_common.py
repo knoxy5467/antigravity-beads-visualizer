@@ -1,3 +1,20 @@
+# @scry.entry
+# id: hooks.common~784f8bd0
+# kind: code
+# summary: >-
+#   Shared helpers for Antigravity SDLC hooks: hook IO, Beads/Scry CLI access, path guards, and epic ancestry.
+#   Also: hooks, common, beads, scry, epic, ancestry
+# status: active
+# weight: 0.85
+# tags: ["topic:workflow", "workflow", "scope:hooks", "hooks", "beads", "scry"]
+# rationale: >-
+#   Centralizes hook plumbing and the unbypassable L0 -> L1 -> task epic ancestry check.
+# applies: importing shared hook helpers, validating multi-level epic hierarchy
+# seeded_questions:
+#   - "How do Antigravity hooks share Beads and Scry helpers?"
+# extras:
+#   code_hash: 1190a841e88c8c8a
+# @scry.entry.end
 """Shared helpers for Antigravity SDLC hooks."""
 
 from __future__ import annotations
@@ -129,6 +146,65 @@ def get_in_progress_beads(
         except OSError:
             pass
     return True, active, ""
+
+
+def _parent_id(issue: dict[str, Any]) -> str:
+    """Return the parent Bead id from a `bd show --json` issue record."""
+    parent = str(issue.get("parent") or "").strip()
+    if parent:
+        return parent
+    for dep in issue.get("dependencies") or []:
+        if isinstance(dep, dict) and str(dep.get("dependency_type") or "") == "parent-child":
+            dep_id = str(dep.get("id") or "").strip()
+            if dep_id:
+                return dep_id
+    return ""
+
+
+def has_multi_level_epic(repo_root: Path, bead_id: str) -> tuple[bool, str]:
+    """Return True when bead_id has at least two ancestor epic Beads (L0 -> L1 -> task)."""
+    current = bead_id.strip()
+    if not current:
+        return False, "A Bead id is required to check epic ancestry."
+    cache: dict[str, dict[str, Any]] = {}
+    epic_ancestors: list[str] = []
+    seen: set[str] = set()
+    for _depth in range(8):
+        if not current or current in seen:
+            break
+        seen.add(current)
+        issue = cache.get(current)
+        if issue is None:
+            code, stdout, stderr = run_bd(["show", current, "--json"], cwd=repo_root)
+            if code != 0:
+                detail = (stderr or stdout).strip()[:160]
+                return False, f"Unable to read Bead {current} ancestry: {detail}"
+            parsed = _parse_issues(stdout)
+            if not parsed:
+                return False, f"Bead {current} not found; requires >= 2 ancestor epics."
+            issue = parsed[0]
+            cache[current] = issue
+        parent = _parent_id(issue)
+        if not parent:
+            break
+        parent_issue = cache.get(parent)
+        if parent_issue is None:
+            code, stdout, stderr = run_bd(["show", parent, "--json"], cwd=repo_root)
+            if code != 0:
+                detail = (stderr or stdout).strip()[:160]
+                return False, f"Unable to read Bead {parent} ancestry: {detail}"
+            parsed = _parse_issues(stdout)
+            if not parsed:
+                break
+            parent_issue = parsed[0]
+            cache[parent] = parent_issue
+        issue_type = str(parent_issue.get("issue_type") or parent_issue.get("type") or "").lower()
+        if issue_type == "epic":
+            epic_ancestors.append(parent)
+        current = parent
+    if len(epic_ancestors) >= 2:
+        return True, f"{bead_id} has {len(epic_ancestors)} ancestor epics: {', '.join(epic_ancestors)}."
+    return False, f"Bead {bead_id} requires >= 2 ancestor epics (found {len(epic_ancestors)})."
 
 
 def get_ready_count(cwd: Path = REPO_ROOT) -> int | None:
