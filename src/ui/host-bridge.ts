@@ -14,7 +14,7 @@
 //   - "How does host-bridge.ts switch between standalone HTTP and MCP App host calls?"
 //   - "src/ui/host-bridge.ts createHostBridge"
 // extras:
-//   code_hash: 63298dce6bc44b0e
+//   code_hash: 3b6e4b8af85f5610
 // @scry.entry.end
 
 import {
@@ -107,6 +107,22 @@ export function formatInlineQuotesPayload(items: InlineQuoteItem[]): string {
       return note ? `${header}\nComment: ${note}` : header;
     })
     .join('\n\n');
+}
+
+/**
+ * Format each stacked quote item into its own MCP text content block.
+ * updateModelContext receives one content block per active quote item.
+ */
+export function formatInlineQuoteBlocks(
+  items: InlineQuoteItem[]
+): Array<{ type: 'text'; text: string }> {
+  if (!items || items.length === 0) {
+    return [];
+  }
+  return items.map((item) => ({
+    type: 'text',
+    text: formatInlineQuotesPayload([item]),
+  }));
 }
 
 function isEmbeddedFrame(): boolean {
@@ -377,13 +393,12 @@ function createEmbeddedMcpBridge(): HostBridge {
     },
 
     async syncQuotes(items: InlineQuoteItem[]): Promise<string> {
+      const blocks = formatInlineQuoteBlocks(items);
       const payload = formatInlineQuotesPayload(items);
       const app = await getApp();
       const caps = app.getHostCapabilities();
       if (caps?.updateModelContext) {
-        await app.updateModelContext({
-          content: payload ? [{ type: 'text', text: payload }] : [],
-        });
+        await app.updateModelContext({ content: blocks });
       }
       return payload;
     },

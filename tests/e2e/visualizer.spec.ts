@@ -938,7 +938,7 @@ test.describe('Beads Visualizer 4-Tab Prototype', () => {
     await page.getByTestId('bv-popover-quote').click();
     await expect(page.getByTestId('bv-quote-bar')).toBeVisible();
 
-    await page.getByTestId('tree-node-bv-epic-core').click();
+    await page.getByTestId('tree-node-bv-meta-demo').click();
     await expect(page.getByTestId('bv-quote-bar')).toBeHidden();
     await expect(page.getByTestId('bv-quote-list')).not.toContainText('Wait for synthetic CI checks');
   });

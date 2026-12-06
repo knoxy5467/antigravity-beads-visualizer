@@ -14,7 +14,7 @@
 //   - "How does SelectionQuotePopover show Quote, Comment, and Ask a side question on highlight?"
 //   - "src/ui/views/quote-popover.ts SelectionQuotePopover"
 // extras:
-//   code_hash: 7c3e8be08151b96f
+//   code_hash: e2a969c04d60375f
 // @scry.entry.end
 
 export interface SelectionQuotePopoverCallbacks {
@@ -213,6 +213,29 @@ export class SelectionQuotePopover {
     this.#root.style.top = `${top}px`;
   }
 
+  private resolveIssueLabel(anchorNode: Node | null): string | undefined {
+    if (!anchorNode) {
+      return undefined;
+    }
+    const anchorEl =
+      anchorNode.nodeType === Node.ELEMENT_NODE
+        ? (anchorNode as HTMLElement)
+        : anchorNode.parentElement;
+    const directId = anchorEl?.closest<HTMLElement>('[data-issue-id]')?.getAttribute('data-issue-id');
+    if (directId) {
+      return directId;
+    }
+    if (anchorEl?.closest('#inspector-body')) {
+      const headerId = document
+        .querySelector<HTMLElement>('#inspector-body [data-issue-id]')
+        ?.getAttribute('data-issue-id');
+      if (headerId) {
+        return headerId;
+      }
+    }
+    return undefined;
+  }
+
   private bindGlobalEvents(): void {
     const handleSelectionCheck = (event: Event) => {
       const target = event.target as HTMLElement | null;
@@ -240,7 +263,7 @@ export class SelectionQuotePopover {
       }
       const rect = selection.getRangeAt(0).getBoundingClientRect();
       this.#activeText = selectedText;
-      this.#activeLabel = undefined;
+      this.#activeLabel = this.resolveIssueLabel(anchorNode);
       this.#askRow.classList.add('is-hidden');
       this.#questionInput.value = '';
       this.positionNearRect(rect);
