@@ -788,4 +788,46 @@ test.describe('Beads Visualizer 4-Tab Prototype', () => {
     await page.getByTestId('create-gate-submit').click();
     await expect(page.getByTestId('bv-action-status')).toContainText('bv-task-inspector');
   });
+
+  test('hydrates live issue details and hides empty None boilerplate in Inspector', async ({ page }) => {
+    let detailsFetched = false;
+    await page.route('**/api/issues/bv-task-tree-ui/details**', async (route) => {
+      detailsFetched = true;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          issue: {
+            id: 'bv-task-tree-ui',
+            title: 'Render recursive epic hierarchy',
+            issue_type: 'task',
+            status: 'closed',
+            priority: 1,
+            assignee: 'agent-alpha',
+            description: 'Display meta-epics, sub-epics, and leaf tasks with completion bars.',
+            acceptance_criteria: '',
+            notes: 'Freeform handoff context from bd show.',
+            close_reason: 'Merged PR #1 with synthetic tests.',
+            labels: ['ui', 'tree'],
+            dependencies: [{ depends_on_id: 'bv-sub-tree', type: 'parent-child' }],
+            dependents: [{ depends_on_id: 'bv-task-inspector', type: 'relates-to' }],
+            comments: [],
+          },
+        }),
+      });
+    });
+
+    await page.goto('/');
+    await page.getByTestId('tree-node-bv-task-tree-ui').click();
+    expect(detailsFetched).toBe(true);
+
+    const inspector = page.getByTestId('bv-inspector');
+    await expect(inspector).toContainText('Freeform handoff context from bd show.');
+    await expect(inspector).toContainText('Merged PR #1 with synthetic tests.');
+    await expect(inspector).toContainText('ui');
+    await expect(inspector).toContainText('bv-task-inspector');
+    await expect(inspector).not.toContainText('Acceptance: None');
+    await expect(page.getByTestId('inspector-notes-grid')).toHaveCount(0);
+    await expect(inspector).not.toContainText('Comments (0)');
+  });
 });
