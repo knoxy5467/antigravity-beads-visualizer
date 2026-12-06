@@ -107,7 +107,10 @@ test('WorkerRouter enforces cross-family separation across red, green, and revie
   assert.equal(router.getProfile('red').runtime, 'opencode');
   assert.equal(router.getProfile('red').agentProfile, 'test-author');
   assert.equal(router.getProfile('green').agentProfile, 'implementer');
-  assert.equal(router.getProfile('review').agentProfile, 'reviewer');
+  assert.equal(router.getProfile('green').modelFamily, 'deepseek');
+  assert.equal(router.getProfile('review').runtime, 'agy');
+  assert.equal(router.getProfile('review').agentProfile, 'hydrogen-reviewer');
+  assert.equal(router.getProfile('review').modelFamily, 'gemini-hydrogen');
   assert.equal(router.getProfile('architect').runtime, 'desktop');
 
   assert.doesNotThrow(() => validateCrossFamilyRoster(DEFAULT_WORKER_ROSTER));
@@ -183,4 +186,70 @@ test('HybridAgentManager dispatches opencode workers, cancels cleanly, and hydra
   ]);
   const hydrated = manager.getAgents().find((a) => a.id === 'agent-old-oc');
   assert.equal(hydrated?.status, 'stopped');
+});
+
+test('OpenCodeCliAgentAdapter supports ACP transport with DeepSeek model selection', async () => {
+  const calls: Array<{ cmd: string; args: string[]; cwd?: string }> = [];
+  const sentMethods: string[] = [];
+  const adapter = new OpenCodeCliAgentAdapter({
+    opencodeExecutable: 'opencode',
+    spawnFn: ((cmd: string, args: readonly string[], opts: { cwd?: string }) => {
+      calls.push({ cmd, args: [...args], cwd: opts.cwd });
+      const child = createFakeChild(7401);
+      let buffer = '';
+      child.stdin.on('data', (chunk: Buffer) => {
+        buffer += chunk.toString('utf8');
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() ?? '';
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const msg = JSON.parse(line) as { id: number; method: string };
+          sentMethods.push(msg.method);
+          if (msg.method === 'initialize') {
+            child.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1 } })}\n`);
+          } else if (msg.method === 'session/new') {
+            child.stdout.write(
+              `${JSON.stringify({
+                jsonrpc: '2.0',
+                id: msg.id,
+                result: {
+                  sessionId: 'acp-ts-1',
+                  configOptions: [
+                    { id: 'model', options: [{ value: 'opencode-go/deepseek-v4.1-flash' }] },
+                    { id: 'mode', options: [{ value: 'worker' }] },
+                  ],
+                },
+              })}\n`
+            );
+          } else if (msg.method === 'session/set_config_option') {
+            child.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: {} })}\n`);
+          } else if (msg.method === 'session/prompt') {
+            child.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } })}\n`);
+            setImmediate(() => child.emit('exit', 0));
+          }
+        }
+      });
+      return child;
+    }) as unknown as typeof spawn,
+  });
+
+  const handle = adapter.spawn({
+    workspacePath: '/repo',
+    worktreePath: '/repo/.worktrees/bv-acp-1',
+    beadId: 'bv-acp-1',
+    transport: 'acp',
+    modelId: 'opencode-go/deepseek-v4.1-flash',
+    prompt: 'Implement ACP worker',
+  });
+
+  const result = await handle.done;
+  assert.equal(result.status, 'idle');
+  assert.deepEqual(calls[0]?.args, ['acp']);
+  assert.deepEqual(sentMethods, [
+    'initialize',
+    'session/new',
+    'session/set_config_option',
+    'session/set_config_option',
+    'session/prompt',
+  ]);
 });
