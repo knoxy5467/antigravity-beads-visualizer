@@ -14,7 +14,7 @@
 #   - "How does pr-gate enforce TDD and UI PR media evidence?"
 #   - "tools.sdlc_gate green-bar pr-gate"
 # extras:
-#   code_hash: e27751c0cd1c1ee0
+#   code_hash: 7bb99a852cede3ca
 # @scry.entry.end
 """Run deterministic SDLC gates for Beads, Scry, TDD, UI PR media, and Git hooks."""
 
@@ -756,8 +756,21 @@ def run_git_pre_commit(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
     if protected_staged:
         active_bead = _active_in_progress_bead(repo_root)
         if active_bead:
+            ok_branch, branch_raw = _run_step(
+                ["git", "diff", "--name-only", "origin/main..HEAD"], cwd=repo_root, max_lines=None
+            )
+            branch_changed = (
+                [line.strip().replace("\\", "/") for line in branch_raw.splitlines() if line.strip()]
+                if ok_branch
+                else []
+            )
+            branch_protected = sorted(
+                {p for p in staged + branch_changed if is_protected_code_path(p)}
+            )
             checks.append(
-                check_cross_family_attestation(repo_root, active_bead, staged, require_review=False)
+                check_cross_family_attestation(
+                    repo_root, active_bead, branch_protected, require_review=False
+                )
             )
     return {"ok": all(bool(c["ok"]) for c in checks), "checks": checks}
 

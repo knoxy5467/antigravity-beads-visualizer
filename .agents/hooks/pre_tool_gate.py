@@ -16,7 +16,7 @@
 #   - "How does pre_tool_gate.py block direct and MCP edits on protected paths?"
 #   - "How does pre_tool_gate.py enforce multi-level epic ancestry and flash_lite reviewers?"
 # extras:
-#   code_hash: d6a87f476f5f2a65
+#   code_hash: 640650b56387e4e7
 # @scry.entry.end
 """Antigravity PreToolUse hook enforcing Beads tracking, Scry markers, and TDD."""
 
@@ -47,6 +47,8 @@ from _common import (  # noqa: E402
 
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+
+from tools.attestation import is_protected_code_path  # noqa: E402
 
 FILE_MUTATION_TOOLS = frozenset(
     {"write_file", "edit_file", "write_to_file", "replace_file_content", "multi_replace_file_content"}
@@ -151,7 +153,7 @@ def _protected_files_changed_since_origin(repo_root: Path) -> list[str]:
     changed: list[str] = []
     for line in proc.stdout.splitlines():
         rel = line.strip().replace("\\", "/").removeprefix("./")
-        if rel and _is_protected_rel(rel):
+        if rel and is_protected_code_path(rel):
             changed.append(rel)
     return changed
 
