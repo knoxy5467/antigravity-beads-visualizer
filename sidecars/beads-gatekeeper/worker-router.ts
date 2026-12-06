@@ -14,7 +14,7 @@
 //   - "How does WorkerRouter map Bead roles to independent model families?"
 //   - "sidecars/beads-gatekeeper/worker-router.ts WorkerRouter"
 // extras:
-//   code_hash: 1d23174ae30faafc
+//   code_hash: 8f14f7be9de703ce
 // @scry.entry.end
 
 import type { BeadRoleType, WorkerRoleProfile } from './types.js';
@@ -55,10 +55,10 @@ export const DEFAULT_WORKER_ROSTER: WorkerRoster = {
   },
   review: {
     role: 'review',
-    runtime: 'opencode',
-    agentProfile: 'reviewer',
-    modelFamily: 'qwen',
-    provider: 'alibaba',
+    runtime: 'agy',
+    agentProfile: 'hydrogen-reviewer',
+    modelFamily: 'gemini-hydrogen',
+    provider: 'google',
     writePolicy: 'read-only',
   },
   meta: {

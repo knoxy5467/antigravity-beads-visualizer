@@ -147,3 +147,20 @@ def test_opencode_acp_worker_runs_acp_protocol_and_writes_signed_attestation(
     assert att["implementation"]["transport"] == "opencode-acp"
     assert att["implementation"]["model_id"] == "opencode-go/deepseek-v4.1-flash"
     assert "src/sample.ts" in att["implementation"]["file_hashes"]
+
+
+def test_opencode_fallback_config_orders_deepseek_chain() -> None:
+    """Verify .opencode/opencode-fallback.jsonc orders opencode-go then commandcode DeepSeek."""
+    import re
+
+    cfg_path = Path(__file__).resolve().parents[2] / ".opencode" / "opencode-fallback.jsonc"
+    assert cfg_path.is_file()
+    raw = re.sub(r"^\s*//.*$", "", cfg_path.read_text(encoding="utf-8"), flags=re.MULTILINE)
+    cfg = json.loads(raw)
+    assert cfg["enabled"] is True
+    assert cfg["fallback_models"][:3] == [
+        "opencode-go/deepseek-v4.1-flash",
+        "commandcode/deepseek/deepseek-v4.1-flash",
+        "commandcode/deepseek/deepseek-v4.1-flash-fast",
+    ]
+    assert cfg["agents"]["worker"]["fallback_models"] == cfg["fallback_models"]

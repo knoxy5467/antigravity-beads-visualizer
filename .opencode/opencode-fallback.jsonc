@@ -1,0 +1,32 @@
+{
+  // OpenCode runtime model fallback configuration for Beads Visualizer workers.
+  "enabled": true,
+  "retry_on_errors": [429, 500, 502, 503, 504],
+  "max_fallback_attempts": 10,
+  "cooldown_seconds": 60,
+  "timeout_seconds": 45,
+  "fallback_models": [
+    "opencode-go/deepseek-v4.1-flash",
+    "commandcode/deepseek/deepseek-v4.1-flash",
+    "commandcode/deepseek/deepseek-v4.1-flash-fast",
+    "commandcode/deepseek/deepseek-v4-flash"
+  ],
+  "agents": {
+    "worker": {
+      "fallback_models": [
+        "opencode-go/deepseek-v4.1-flash",
+        "commandcode/deepseek/deepseek-v4.1-flash",
+        "commandcode/deepseek/deepseek-v4.1-flash-fast",
+        "commandcode/deepseek/deepseek-v4-flash"
+      ]
+    },
+    "implementer": {
+      "fallback_models": [
+        "opencode-go/deepseek-v4.1-flash",
+        "commandcode/deepseek/deepseek-v4.1-flash",
+        "commandcode/deepseek/deepseek-v4.1-flash-fast",
+        "commandcode/deepseek/deepseek-v4-flash"
+      ]
+    }
+  }
+}

@@ -118,6 +118,7 @@ def test_verify_attestation_rejects_non_deepseek_or_missing_hmac(
     # Unsigned receipt fails local HMAC check.
     good_model = {
         **bad_model,
+        "bead_id": "bv-2",
         "implementation": {**bad_model["implementation"], "model_id": "opencode-go/deepseek-v4.1-flash"},
     }
     save_attestation(tmp_path, "bv-2", good_model)

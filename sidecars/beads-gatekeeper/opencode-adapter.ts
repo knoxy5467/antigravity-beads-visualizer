@@ -14,7 +14,7 @@
 //   - "How does OpenCodeCliAgentAdapter run opencode run --standalone and handle timeouts or 429 errors?"
 //   - "sidecars/beads-gatekeeper/opencode-adapter.ts OpenCodeCliAgentAdapter"
 // extras:
-//   code_hash: 6b3e46f177ece3b9
+//   code_hash: 6d9d55af0d686a6e
 // @scry.entry.end
 
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -36,6 +36,8 @@ export interface OpenCodeSpawnInput {
   beadId: string;
   prompt: string;
   agentProfile?: string;
+  transport?: 'cli' | 'acp';
+  modelId?: string;
 }
 
 export interface OpenCodeCliAgentAdapterOptions {
@@ -66,14 +68,17 @@ export class OpenCodeCliAgentAdapter {
   }
 
   /**
-   * Spawn an isolated opencode run worker inside the target worktree or workspace.
+   * Spawn an isolated opencode run or opencode acp worker inside the target worktree or workspace.
    */
   spawn(input: OpenCodeSpawnInput): OpenCodeWorkerHandle {
-    const args = ['run', '--standalone', '--format', 'json'];
-    if (input.agentProfile) {
-      args.push('--agent', input.agentProfile);
+    const useAcp = input.transport === 'acp';
+    const args = useAcp ? ['acp'] : ['run', '--standalone', '--format', 'json'];
+    if (!useAcp) {
+      if (input.agentProfile) {
+        args.push('--agent', input.agentProfile);
+      }
+      args.push(input.prompt);
     }
-    args.push(input.prompt);
 
     const cwd = input.worktreePath ?? input.workspacePath;
     const child = this.#spawnFn(this.#executable, args, {
@@ -92,6 +97,15 @@ export class OpenCodeCliAgentAdapter {
     let stdoutText = '';
     let stderrText = '';
     let stdoutBuffer = '';
+    let acpSessionId = '';
+    let nextReqId = 1;
+    let acpStage: 'init' | 'new' | 'model' | 'mode' | 'prompt' | 'done' = 'init';
+
+    const sendRpc = (method: string, params: Record<string, unknown>): void => {
+      if (!child.stdin || child.stdin.destroyed) return;
+      const req = { jsonrpc: '2.0', id: nextReqId++, method, params };
+      child.stdin.write(`${JSON.stringify(req)}\n`);
+    };
 
     const timeoutHandle =
       this.#timeoutMs && this.#timeoutMs > 0
@@ -101,7 +115,13 @@ export class OpenCodeCliAgentAdapter {
           }, this.#timeoutMs)
         : undefined;
 
-    if (child.stdin) {
+    if (useAcp) {
+      sendRpc('initialize', {
+        protocolVersion: 1,
+        clientCapabilities: {},
+        clientInfo: { name: 'beads-gatekeeper-acp', version: '0.1.0' },
+      });
+    } else if (child.stdin) {
       child.stdin.end();
     }
 
@@ -115,7 +135,55 @@ export class OpenCodeCliAgentAdapter {
         const trimmed = line.trim();
         if (!trimmed) continue;
         try {
-          const parsed = JSON.parse(trimmed) as { status?: string; message?: string };
+          const parsed = JSON.parse(trimmed) as {
+            id?: number;
+            method?: string;
+            result?: { sessionId?: string; stopReason?: string };
+            error?: { message?: string };
+            status?: string;
+            message?: string;
+          };
+          if (useAcp) {
+            if (parsed.error) {
+              const errMsg = parsed.error.message ?? JSON.stringify(parsed.error);
+              lastStatus = QUOTA_PATTERNS.some((p) => p.test(errMsg)) ? 'quota_exhausted' : 'failed';
+              stderrText += errMsg;
+              child.stdin?.end();
+              continue;
+            }
+            if (typeof parsed.id === 'number' && parsed.result) {
+              if (acpStage === 'init') {
+                acpStage = 'new';
+                sendRpc('session/new', { cwd, mcpServers: [] });
+              } else if (acpStage === 'new') {
+                acpSessionId = String(parsed.result.sessionId ?? '');
+                acpStage = 'model';
+                sendRpc('session/set_config_option', {
+                  sessionId: acpSessionId,
+                  configId: 'model',
+                  value: input.modelId ?? 'opencode/deepseek-v4.1-flash-free',
+                });
+              } else if (acpStage === 'model') {
+                acpStage = 'mode';
+                sendRpc('session/set_config_option', {
+                  sessionId: acpSessionId,
+                  configId: 'mode',
+                  value: 'worker',
+                });
+              } else if (acpStage === 'mode') {
+                acpStage = 'prompt';
+                sendRpc('session/prompt', {
+                  sessionId: acpSessionId,
+                  prompt: [{ type: 'text', text: input.prompt }],
+                });
+              } else if (acpStage === 'prompt') {
+                acpStage = 'done';
+                lastStatus = 'idle';
+                child.stdin?.end();
+              }
+            }
+            continue;
+          }
           if (
             parsed.status === 'idle' ||
             parsed.status === 'failed' ||
