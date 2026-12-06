@@ -12,5 +12,11 @@
     "transport": "opencode-acp",
     "tree_sha256": "cbcaca20bf60c2cdb64ec12d7446c4e6b234d60d299c8ff2ef2dd99795724f02"
   },
+  "review": {
+    "reviewed_tree_sha256": "cbcaca20bf60c2cdb64ec12d7446c4e6b234d60d299c8ff2ef2dd99795724f02",
+    "reviewer_model": "flash_lite",
+    "subagent_conversation_id": "fcec210e-3cb2-462b-962c-9ddad1076bda",
+    "verdict": "PASS"
+  },
   "schema_version": 1
 }
