@@ -1,0 +1,15 @@
+{
+  "bead_id": "bv-c63",
+  "implementation": {
+    "file_hashes": {
+      ".agents/hooks/post_tool_review.py": "73858c910818a2fca42c75277fa37ac78583acc68bfa4a8960e1944f3b6061b5",
+      "tools/attestation.py": "5de4c5bdd41433b23020c589b1466997afc799f72f42e3eb0140b675b7ab479c"
+    },
+    "model_id": "opencode/deepseek-v4.1-flash-free",
+    "session_id": "ses_db55dc413ffejqsiqef1XanXqb",
+    "stop_reason": "end_turn",
+    "transport": "opencode-acp",
+    "tree_sha256": "97374338eb227bb51e1b544ab456a767a9cd0f5c5373a5d540258f40e2d58eee"
+  },
+  "schema_version": 1
+}

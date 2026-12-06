@@ -14,7 +14,7 @@
 #   - "How does tools/attestation.py verify DeepSeek ACP hashes and Hydrogen flash_lite reviews?"
 #   - "tools.attestation verify_attestation verify_transcript_hydrogen_review"
 # extras:
-#   code_hash: 7b0d33a9978d5501
+#   code_hash: e0b9fdfae3350ab8
 # @scry.entry.end
 """Manage signed DeepSeek ACP and Hydrogen flash_lite review attestations."""
 
@@ -45,7 +45,7 @@ DEFAULT_REVIEW_MODEL = "flash_lite"
 
 def is_protected_code_path(rel_path: str) -> bool:
     """Return True when rel_path is a protected code, hook, or CI workflow file."""
-    norm = rel_path.replace("\\", "/").lstrip("./")
+    norm = rel_path.replace("\\", "/").removeprefix("./")
     return norm.startswith(PROTECTED_CODE_PREFIXES) or norm in PROTECTED_EXACT_PATHS
 
 
@@ -174,7 +174,7 @@ def verify_attestation(
 
     actual_hashes: dict[str, str] = {}
     for raw_rel in changed_protected_files:
-        rel = raw_rel.replace("\\", "/").lstrip("./")
+        rel = raw_rel.replace("\\", "/").removeprefix("./")
         abs_path = repo_root / rel
         if not abs_path.is_file():
             continue
