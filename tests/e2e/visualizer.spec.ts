@@ -585,4 +585,84 @@ test.describe('Beads Visualizer 4-Tab Prototype', () => {
     await page.getByTestId('bv-takeover-bead-bv-task-inspector').click();
     await expect(page.getByTestId('bv-action-status')).toContainText('bv-task-inspector');
   });
+
+  test('filters DAG view with shared search, status, and priority controls', async ({ page }) => {
+    await page.goto('/');
+    await page.getByTestId('tab-dag').click();
+
+    await expect(page.locator('#tree-toolbar')).toBeVisible();
+    await expect(page.getByTestId('dag-match-count')).toContainText('8 / 8');
+
+    await page.getByTestId('bv-search-input').fill('Inspector');
+    await expect(page.getByTestId('dag-node-bv-task-inspector')).toBeVisible();
+    await expect(page.getByTestId('dag-node-bv-task-ready-polish')).toHaveCount(0);
+    await expect(page.getByTestId('dag-match-count')).toContainText('1 / 8');
+
+    await page.screenshot({ path: 'test-results/pr-media/synthetic-dag-filtered.png', fullPage: false });
+
+    await page.getByTestId('bv-search-input').fill('');
+    await page.getByTestId('tree-status-closed').uncheck();
+    await expect(page.getByTestId('dag-node-bv-gate-resolved-demo')).toHaveCount(0);
+    await page.getByTestId('bv-priority-filter').selectOption('0');
+    await expect(page.getByTestId('dag-node-bv-task-gate-check')).toBeVisible();
+  });
+
+  test('stacks multiple inline quote comments across issues and syncs them together', async ({ page }) => {
+    await page.goto('/');
+
+    await page.getByTestId('quote-element-bv-task-inspector').click();
+    await page.getByTestId('bv-popover-ask').click();
+    await page.getByTestId('bv-popover-question-input').fill('Check inspector layout.');
+    await page.getByTestId('bv-popover-add-comment').click();
+
+    await page.getByTestId('quote-element-bv-task-ready-polish').click();
+    await page.getByTestId('bv-popover-ask').click();
+    await page.getByTestId('bv-popover-question-input').fill('Verify lane order.');
+    await page.getByTestId('bv-popover-add-comment').click();
+
+    const quoteList = page.getByTestId('bv-quote-list');
+    await expect(quoteList).toContainText('bv-task-inspector');
+    await expect(quoteList).toContainText('bv-task-ready-polish');
+    await expect(page.getByTestId('bv-quote-preview')).toContainText('Check inspector layout.');
+    await expect(page.getByTestId('bv-quote-preview')).toContainText('Verify lane order.');
+
+    await page.getByTestId('bv-quote-remove-0').click();
+    await expect(quoteList).not.toContainText('bv-task-inspector');
+    await expect(quoteList).toContainText('bv-task-ready-polish');
+
+    await page.getByTestId('bv-quote-send-all').click();
+    await expect(page.getByTestId('bv-action-status')).toContainText('Verify lane order.');
+  });
+
+  test('filters and monitors Gates tab with live watch controls in 380px sidebar', async ({ page }) => {
+    await page.setViewportSize({ width: 380, height: 900 });
+    await page.goto('/');
+
+    await page.getByTestId('tab-gates').click();
+    await expect(page.locator('#tree-toolbar')).toBeVisible();
+    await expect(page.getByTestId('bv-gate-watch-bar')).toContainText('Watching');
+    await expect(page.getByTestId('bv-gate-watch-bar')).toContainText('10s');
+    await expect(page.getByTestId('gate-card-bv-task-gate-check')).toContainText('run-9901');
+    await expect(page.getByTestId('gate-card-bv-gate-resolved-demo')).toBeVisible();
+
+    await page.getByTestId('gates-type-filter').selectOption('gh:run');
+    await expect(page.getByTestId('gate-card-bv-task-gate-check')).toBeVisible();
+    await expect(page.getByTestId('gate-card-bv-gate-resolved-demo')).toHaveCount(0);
+
+    await page.getByTestId('gates-type-filter').selectOption('all');
+    await page.getByTestId('gates-monitor-filter').selectOption('resolved');
+    await expect(page.getByTestId('gate-card-bv-gate-resolved-demo')).toBeVisible();
+    await expect(page.getByTestId('gate-card-bv-task-gate-check')).toHaveCount(0);
+    await page.getByTestId('gates-monitor-filter').selectOption('all');
+
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+    expect(overflow).toBe(false);
+
+    await page.screenshot({ path: 'test-results/pr-media/synthetic-gates-watch-380.png', fullPage: false });
+
+    await page.getByTestId('bv-gate-check-now-btn').click();
+    await expect(page.getByTestId('bv-action-status')).toContainText('gate check');
+    await page.getByTestId('bv-gate-watch-toggle-btn').click();
+    await expect(page.getByTestId('bv-action-status')).toContainText('watch');
+  });
 });

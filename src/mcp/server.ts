@@ -14,7 +14,7 @@
 //   - "How does src/mcp/server.ts configure app-only visibility and Antigravity entrypoints?"
 //   - "src/mcp/server.ts createBeadsMcpServer"
 // extras:
-//   code_hash: 996e05022364e6b9
+//   code_hash: b6009a07f76a864b
 // @scry.entry.end
 
 import { existsSync } from 'node:fs';
@@ -31,6 +31,7 @@ import {
   loadBeadsSnapshot,
   loadIssueComments,
   loadSidecarStatus,
+  runGateWatchAction,
   validateWorkspaceParam,
 } from '../standalone/server.js';
 import { resolvePluginDataDir, SidecarStateStore } from '../../sidecars/beads-gatekeeper/state-store.js';
@@ -530,6 +531,53 @@ export function createBeadsMcpServer(options: McpServerOptions = {}): McpServer 
         };
       } catch (err) {
         return handleToolError('beads_autonomous_control', err);
+      }
+    }
+  );
+
+  server.registerTool(
+    'beads_gate_watch',
+    {
+      title: 'Control Beads Gate Watch',
+      description: 'Run an immediate gate check or start and stop continuous bd gate watch monitoring.',
+      inputSchema: {
+        action: z.enum(['check_now', 'start', 'stop']).describe('Gate watch action.'),
+        intervalMs: z.number().int().min(1000).optional().describe('Optional watch interval in ms.'),
+        workspace: z.string().optional().describe('Optional Beads workspace path.'),
+      },
+      _meta: {
+        ui: {
+          resourceUri: APP_RESOURCE_URI,
+          visibility: ['app'],
+        },
+      },
+    },
+    async (args) => {
+      try {
+        const validatedWorkspace = await validateWorkspaceParam(args.workspace ?? null, options);
+        if (validatedWorkspace === null) {
+          return errorResult('Workspace is not in allowed Beads workspaces.');
+        }
+        const fixturePath = options.fixturePath ?? process.env.BEADS_FIXTURE_PATH;
+        if (!fixturePath) {
+          await runGateWatchAction(
+            args.action,
+            validatedWorkspace ?? options.cwd ?? process.cwd(),
+            args.intervalMs
+          );
+        }
+        const payload = {
+          ok: true,
+          action: args.action,
+          workspace: validatedWorkspace ?? null,
+          synthetic: Boolean(fixturePath),
+        };
+        return {
+          content: [{ type: 'text' as const, text: JSON.stringify(payload) }],
+          structuredContent: payload,
+        };
+      } catch (err) {
+        return handleToolError('beads_gate_watch', err);
       }
     }
   );

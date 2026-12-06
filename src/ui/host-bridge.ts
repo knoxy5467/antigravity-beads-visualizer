@@ -14,7 +14,7 @@
 //   - "How does host-bridge.ts switch between standalone HTTP and MCP App host calls?"
 //   - "src/ui/host-bridge.ts createHostBridge"
 // extras:
-//   code_hash: 71ec4dd300d40bcb
+//   code_hash: 4a9c8b7178c8c141
 // @scry.entry.end
 
 import {
@@ -38,6 +38,13 @@ export interface SnapshotResponse extends BeadSnapshot {
   unchanged?: boolean;
 }
 
+export interface InlineQuoteItem {
+  id: string;
+  label?: string;
+  excerpt: string;
+  comment: string;
+}
+
 export interface HostBridge {
   isEmbedded(): boolean;
   fetchWorkspaces(): Promise<string[]>;
@@ -45,6 +52,11 @@ export interface HostBridge {
   fetchIssueComments(id: string, workspace?: string): Promise<BeadComment[]>;
   fetchSidecarStatus(): Promise<SidecarStateSnapshot>;
   resolveGate(gateId: string, reason: string, workspace?: string): Promise<string>;
+  gateWatch(
+    action: 'check_now' | 'start' | 'stop',
+    workspace?: string,
+    intervalMs?: number
+  ): Promise<string>;
   spawnAgent(
     beadId: string,
     runtime: ManagedAgentRuntime,
@@ -65,6 +77,7 @@ export interface HostBridge {
   ): Promise<string>;
   quoteBead(issue: BeadIssue): Promise<string>;
   quoteText(text: string, label?: string): Promise<string>;
+  syncQuotes(items: InlineQuoteItem[]): Promise<string>;
   clearQuote(): Promise<void>;
   sendAgentMessage(text: string, target?: 'current' | 'new'): Promise<string>;
 }
@@ -75,6 +88,22 @@ export interface HostBridge {
 export function formatExcerptQuote(text: string, label?: string): string {
   const clean = text.trim().replace(/\s+/g, ' ').slice(0, 600);
   return label ? `[Quote: ${label}]\n> ${clean}` : `> ${clean}`;
+}
+
+/**
+ * Format stacked quote excerpts and their inlined user comments into one chat payload.
+ */
+export function formatInlineQuotesPayload(items: InlineQuoteItem[]): string {
+  if (!items || items.length === 0) {
+    return '';
+  }
+  return items
+    .map((item) => {
+      const header = formatExcerptQuote(item.excerpt, item.label);
+      const note = item.comment.trim();
+      return note ? `${header}\nComment: ${note}` : header;
+    })
+    .join('\n\n');
 }
 
 function isEmbeddedFrame(): boolean {
@@ -215,6 +244,27 @@ function createEmbeddedMcpBridge(): HostBridge {
       return `Queued gate resolution for ${gateId}.`;
     },
 
+    async gateWatch(
+      action: 'check_now' | 'start' | 'stop',
+      workspace?: string,
+      intervalMs?: number
+    ): Promise<string> {
+      const app = await getApp();
+      const args: Record<string, unknown> = { action };
+      if (workspace) args.workspace = workspace;
+      if (intervalMs) args.intervalMs = intervalMs;
+      const result = await app.callServerTool({
+        name: 'beads_gate_watch',
+        arguments: args,
+      });
+      parseToolPayload<{ ok?: boolean }>(result);
+      return action === 'check_now'
+        ? 'Triggered live gate check.'
+        : action === 'start'
+          ? 'Started continuous gate watch.'
+          : 'Paused continuous gate watch.';
+    },
+
     async spawnAgent(
       beadId: string,
       runtime: ManagedAgentRuntime,
@@ -287,6 +337,18 @@ function createEmbeddedMcpBridge(): HostBridge {
       if (caps?.updateModelContext) {
         await app.updateModelContext({
           content: [{ type: 'text', text: payload }],
+        });
+      }
+      return payload;
+    },
+
+    async syncQuotes(items: InlineQuoteItem[]): Promise<string> {
+      const payload = formatInlineQuotesPayload(items);
+      const app = await getApp();
+      const caps = app.getHostCapabilities();
+      if (caps?.updateModelContext) {
+        await app.updateModelContext({
+          content: payload ? [{ type: 'text', text: payload }] : [],
         });
       }
       return payload;
@@ -385,6 +447,26 @@ export function createHostBridge(): HostBridge {
       return `Queued gate resolution for ${gateId}.`;
     },
 
+    async gateWatch(
+      action: 'check_now' | 'start' | 'stop',
+      workspace?: string,
+      intervalMs?: number
+    ): Promise<string> {
+      const res = await fetch('/api/sidecar/gate-watch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, workspace, intervalMs }),
+      });
+      if (!res.ok) {
+        throw new Error(await readHttpError(res));
+      }
+      return action === 'check_now'
+        ? 'Triggered live gate check.'
+        : action === 'start'
+          ? 'Started continuous gate watch.'
+          : 'Paused continuous gate watch.';
+    },
+
     async spawnAgent(
       beadId: string,
       runtime: ManagedAgentRuntime,
@@ -451,6 +533,18 @@ export function createHostBridge(): HostBridge {
     async quoteText(text: string, label?: string): Promise<string> {
       const payload = formatExcerptQuote(text, label);
       if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        try {
+          await navigator.clipboard.writeText(payload);
+        } catch {
+          // Ignore clipboard permission errors in headless browsers.
+        }
+      }
+      return payload;
+    },
+
+    async syncQuotes(items: InlineQuoteItem[]): Promise<string> {
+      const payload = formatInlineQuotesPayload(items);
+      if (payload && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
         try {
           await navigator.clipboard.writeText(payload);
         } catch {

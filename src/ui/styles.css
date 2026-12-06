@@ -751,6 +751,48 @@ body {
   font-size: 12px;
 }
 
+.bv-quote-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.bv-quote-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 8px;
+  background: var(--bv-bg-primary);
+  border: 1px solid var(--bv-border-primary);
+  border-radius: 6px;
+}
+
+.bv-quote-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.bv-gate-watch-bar,
+.bv-gates-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  background: var(--bv-bg-secondary);
+  border: 1px solid var(--bv-border-primary);
+  border-radius: 6px;
+}
+
+.bv-gate-watch-summary {
+  font-size: 11px;
+  color: var(--bv-text-secondary);
+  word-break: break-word;
+}
+
 @media (min-width: 720px) {
   .bv-header-workspace {
     flex-direction: row;

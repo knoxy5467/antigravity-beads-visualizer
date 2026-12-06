@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { GatekeeperEngine } from '../../sidecars/beads-gatekeeper/gatekeeper.js';
+import { GateWatchCoordinator } from '../../sidecars/beads-gatekeeper/gate-watcher.js';
 import { SidecarStateStore } from '../../sidecars/beads-gatekeeper/state-store.js';
 import type { DoltHealthState, OptInWorkspaceConfig } from '../../sidecars/beads-gatekeeper/types.js';
 
@@ -276,4 +277,54 @@ test('GatekeeperEngine hydrates monitored gates after restart, checks bd gate li
   assert.equal(state.failedHooks?.length, 1);
   assert.equal(state.failedHooks?.[0]?.status, 'timed_out');
   assert.equal(notifications.length, 0);
+});
+
+test('GateWatchCoordinator runs continuous watch ticks, triggers callbacks, and supports pause/checkNow', async () => {
+  const triggered: Array<{ gateId: string; status: string }> = [];
+  let checkCount = 0;
+  const engine = new GatekeeperEngine({
+    runBd: async (args) => {
+      if (args[0] === 'gate' && args[1] === 'discover') {
+        return JSON.stringify([{ id: 'bv-gate-ci' }]);
+      }
+      if (args[0] === 'gate' && args[1] === 'list') {
+        return JSON.stringify([
+          {
+            id: 'bv-gate-ci',
+            title: 'Gate: CI',
+            await_type: 'gh:run',
+            await_id: 'run-42',
+            waiters: ['conv-1'],
+          },
+        ]);
+      }
+      if (args[0] === 'gate' && args[1] === 'check') {
+        checkCount += 1;
+        return JSON.stringify({
+          resolved: checkCount >= 2 ? [{ id: 'bv-gate-ci', waiters: ['conv-1'] }] : [],
+          escalated: [],
+        });
+      }
+      return '[]';
+    },
+    onGateTriggered: async (event) => {
+      triggered.push({ gateId: event.gateId, status: event.status });
+    },
+  });
+
+  const watcher = new GateWatchCoordinator({ gatekeeper: engine });
+  const firstState = await watcher.checkNow('/synthetic/repo-watch', 15000);
+  assert.equal(firstState.watchActive, false);
+  assert.equal(firstState.pollIntervalMs, 15000);
+  assert.equal(firstState.monitoredGates?.[0]?.awaitId, 'run-42');
+
+  const startedState = await watcher.start('/synthetic/repo-watch', 15000);
+  assert.equal(startedState.watchActive, true);
+  assert.ok(startedState.nextCheckAt);
+  assert.equal(watcher.isWatching('/synthetic/repo-watch'), true);
+  assert.ok(triggered.some((item) => item.gateId === 'bv-gate-ci' && item.status === 'resolved'));
+
+  watcher.stop('/synthetic/repo-watch');
+  assert.equal(watcher.isWatching('/synthetic/repo-watch'), false);
+  watcher.stopAll();
 });

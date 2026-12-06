@@ -14,14 +14,16 @@
 //   - "How does buildDagLayout assign topological columns without hanging on cycles?"
 //   - "src/core/dag.ts buildDagLayout"
 // extras:
-//   code_hash: 559722f320be5a11
+//   code_hash: 759050a6c3a5dcf2
 // @scry.entry.end
 
 import {
   collectSubtreeIssueIds,
   listHierarchyScopeOptions,
+  matchesIssueFilter,
   type BeadEdge,
   type BeadIssue,
+  type IssueFilterState,
   type ScopeOption,
 } from './graph.js';
 
@@ -255,4 +257,21 @@ export function filterIssuesByDagScope(
   }
 
   return issues.filter((issue) => includedIds.has(issue.id));
+}
+
+/**
+ * Apply both DAG scope selection and shared issue search/status/priority filters.
+ */
+export function filterDagIssues(
+  issues: BeadIssue[],
+  scopeId: string,
+  includeExternal = false,
+  visibleTypes?: Set<string>,
+  filters?: IssueFilterState
+): BeadIssue[] {
+  const scoped = filterIssuesByDagScope(issues, scopeId, includeExternal, visibleTypes);
+  if (!filters) {
+    return scoped;
+  }
+  return scoped.filter((issue) => matchesIssueFilter(issue, filters));
 }

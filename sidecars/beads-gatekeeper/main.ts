@@ -14,7 +14,7 @@
 //   - "How does main.ts restore monitored gates and initiate workflow conversations after a restart?"
 //   - "sidecars/beads-gatekeeper/main.ts runSidecarOnce"
 // extras:
-//   code_hash: d8088e53087619ab
+//   code_hash: 3a5f79390a7d3745
 // @scry.entry.end
 
 import path from "node:path";
@@ -214,6 +214,47 @@ export async function runSidecarOnce(
         }
       } catch {
         // Keep sidecar cycle active when an operator control targets an unknown record.
+      }
+      continue;
+    }
+
+    if (command.type === "gate_watch") {
+      try {
+        if (command.action === "check_now" || command.action === "start") {
+          const dolt = doltStates.find(
+            (item) =>
+              path.resolve(item.workspacePath).toLowerCase() ===
+              path.resolve(command.workspacePath).toLowerCase(),
+          ) ?? {
+            workspacePath: command.workspacePath,
+            port: 3307,
+            database: "bv",
+            status: "running" as const,
+          };
+          const wsConfig = workspaceCfg ?? {
+            workspacePath: command.workspacePath,
+            autoStartDolt: true,
+            autoCheckGates: true,
+            autoDriveWorkflows: true,
+            defaultWorkflowRuntime: "desktop" as const,
+            maxConcurrentWorkers: 2,
+            pollIntervalMs: command.intervalMs ?? DEFAULT_POLL_INTERVAL_MS,
+          };
+          await gatekeeper.runCycleForWorkspace(
+            {
+              ...wsConfig,
+              autoCheckGates: true,
+              pollIntervalMs: command.intervalMs ?? wsConfig.pollIntervalMs,
+            },
+            dolt,
+            {
+              watchActive: command.action === "start" || wsConfig.autoCheckGates,
+              pollIntervalMs: command.intervalMs ?? wsConfig.pollIntervalMs,
+            },
+          );
+        }
+      } catch {
+        // Keep sidecar cycle active when an ad-hoc gate check fails.
       }
     }
   }

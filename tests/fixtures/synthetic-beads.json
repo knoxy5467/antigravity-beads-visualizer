@@ -107,6 +107,8 @@
       "id": "bv-task-gate-check",
       "title": "Gate: Synthetic PR CI Approval",
       "issue_type": "gate",
+      "await_type": "gh:run",
+      "await_id": "run-9901",
       "status": "open",
       "priority": 0,
       "assignee": "agent-beta",
@@ -130,6 +132,7 @@
       "id": "bv-gate-resolved-demo",
       "title": "Gate: Synthetic Design Sign-Off",
       "issue_type": "gate",
+      "await_type": "human",
       "status": "closed",
       "priority": 1,
       "assignee": "agent-gamma",
@@ -163,7 +166,10 @@
         "discoveredCount": 2,
         "resolvedGates": ["bv-gate-resolved-demo"],
         "escalatedGates": ["bv-task-gate-check"],
-        "readyMolecules": ["bv-task-ready-polish"]
+        "readyMolecules": ["bv-task-ready-polish"],
+        "watchActive": true,
+        "pollIntervalMs": 10000,
+        "nextCheckAt": "2026-11-26T12:00:10Z"
       }
     ],
     "monitoredGates": [
@@ -172,10 +178,21 @@
         "gateId": "bv-task-gate-check",
         "title": "Gate: Synthetic PR CI Approval",
         "awaitType": "gh:run",
+        "awaitId": "run-9901",
         "status": "monitoring",
         "waiters": ["conv-syn-1"],
         "lastCheckedAt": "2026-11-26T12:00:00Z",
         "rehydrated": true
+      },
+      {
+        "workspacePath": "/synthetic/workspace/beads-demo",
+        "gateId": "bv-gate-resolved-demo",
+        "title": "Gate: Synthetic Design Sign-Off",
+        "awaitType": "human",
+        "status": "resolved",
+        "waiters": ["conv-syn-1"],
+        "lastCheckedAt": "2026-11-26T11:58:00Z",
+        "rehydrated": false
       }
     ],
     "hookEvents": [

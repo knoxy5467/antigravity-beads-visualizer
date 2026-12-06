@@ -14,16 +14,16 @@
 //   - "How does dag.ts render directed edges and neighbor highlights in SVG?"
 //   - "src/ui/views/dag.ts renderDagView"
 // extras:
-//   code_hash: 13ab510ee3e06741
+//   code_hash: 12541eab7f069ee8
 // @scry.entry.end
 
 import {
   buildDagLayout,
-  filterIssuesByDagScope,
+  filterDagIssues,
   getNeighborHighlight,
   listDagScopeOptions,
 } from '../../core/dag.js';
-import type { BeadIssue, BeadSnapshot } from '../../core/graph.js';
+import type { BeadIssue, BeadSnapshot, IssueFilterState } from '../../core/graph.js';
 
 export interface DagViewState {
   visibleTypes: Set<string>;
@@ -46,7 +46,8 @@ export function renderDagView(
   selectedId: string | null,
   state: DagViewState,
   onSelect: (issue: BeadIssue) => void,
-  onStateChange: () => void
+  onStateChange: () => void,
+  filters?: IssueFilterState
 ): void {
   container.replaceChildren();
 
@@ -173,16 +174,22 @@ export function renderDagView(
     onStateChange();
   });
 
-  zoomGroup.append(zoomOutBtn, zoomLabel, zoomInBtn, zoomResetBtn);
-  toolbar.append(scopeGroup, filterGroup, zoomGroup);
-  container.appendChild(toolbar);
-
-  const scopedIssues = filterIssuesByDagScope(
+  const scopedIssues = filterDagIssues(
     snapshot.issues,
     state.scopeId,
     state.includeExternal,
-    state.visibleTypes
+    state.visibleTypes,
+    filters
   );
+
+  const countBadge = document.createElement('span');
+  countBadge.className = 'bv-badge';
+  countBadge.setAttribute('data-testid', 'dag-match-count');
+  countBadge.textContent = `Showing ${scopedIssues.length} / ${snapshot.issues.length}`;
+  zoomGroup.append(zoomOutBtn, zoomLabel, zoomInBtn, zoomResetBtn, countBadge);
+  toolbar.append(scopeGroup, filterGroup, zoomGroup);
+  container.appendChild(toolbar);
+
   const layout = buildDagLayout(scopedIssues);
   if (layout.nodes.length === 0) {
     const empty = document.createElement('div');

@@ -14,7 +14,7 @@
 //   - "How does app.ts coordinate tab views, live polling, and inspector actions?"
 //   - "src/ui/app.ts renderAllViews"
 // extras:
-//   code_hash: 7ad07fdc0d926192
+//   code_hash: 488659702847796f
 // @scry.entry.end
 
 import { formatQuotePayload, type BeadIssue, type BeadSnapshot } from '../core/graph.js';
@@ -24,10 +24,15 @@ import type {
   ManagedAgentRuntime,
   SidecarStateSnapshot,
 } from '../../sidecars/beads-gatekeeper/types.js';
-import { createHostBridge, formatExcerptQuote } from './host-bridge.js';
+import {
+  createHostBridge,
+  formatExcerptQuote,
+  formatInlineQuotesPayload,
+  type InlineQuoteItem,
+} from './host-bridge.js';
 import { renderBoardView, type BoardViewState } from './views/board.js';
 import { renderDagView, type DagViewState } from './views/dag.js';
-import { renderGatesView } from './views/gates.js';
+import { renderGatesView, type GatesFilterState } from './views/gates.js';
 import { renderInspector } from './views/inspector.js';
 import { SelectionQuotePopover } from './views/quote-popover.js';
 import { TREE_STATUS_OPTIONS, renderEpicTreeView, type TreeFilterState } from './views/tree.js';
@@ -47,6 +52,13 @@ let snapshotRequestId = 0;
 let selectionRequestId = 0;
 let lastLoadError: string | null = null;
 let quotePopover: SelectionQuotePopover | null = null;
+let inlineQuotes: InlineQuoteItem[] = [];
+let nextQuoteSeq = 1;
+
+const gatesFilters: GatesFilterState = {
+  awaitType: 'all',
+  monitorStatus: 'all',
+};
 
 const collapsedIds = new Set<string>();
 const treeFilters: TreeFilterState = {
@@ -107,20 +119,90 @@ function resetWorkspaceViewState(): void {
   }
   const quoteBtn = document.getElementById('quote-btn') as HTMLButtonElement | null;
   if (quoteBtn) quoteBtn.disabled = true;
-  const quotePreview = document.getElementById('quote-preview');
-  if (quotePreview) quotePreview.textContent = '';
-  document.getElementById('quote-clear-btn')?.classList.add('is-hidden');
 
   const badgeEl = document.querySelector('[data-testid="bv-workspace-badge"]');
   if (badgeEl) badgeEl.textContent = 'loading...';
 }
 
-async function handleQuote(issue: BeadIssue): Promise<void> {
+function renderInlineQuoteList(): void {
+  const listEl = document.getElementById('quote-list');
   const previewEl = document.getElementById('quote-preview');
-  const payload = await bridge.quoteBead(issue);
-  if (previewEl) previewEl.textContent = payload;
-  document.getElementById('quote-clear-btn')?.classList.remove('is-hidden');
-  setActionStatus(`Prepared quote pill for ${issue.id}.`);
+  const clearBtn = document.getElementById('quote-clear-btn');
+  const sendAllBtn = document.getElementById('quote-send-all-btn');
+  const combined = formatInlineQuotesPayload(inlineQuotes);
+
+  if (previewEl) {
+    previewEl.textContent = combined;
+  }
+  clearBtn?.classList.toggle('is-hidden', inlineQuotes.length === 0);
+  sendAllBtn?.classList.toggle('is-hidden', inlineQuotes.length === 0);
+
+  if (!listEl) return;
+  listEl.replaceChildren();
+  inlineQuotes.forEach((item, index) => {
+    const card = document.createElement('div');
+    card.className = 'bv-quote-card';
+    card.setAttribute('data-testid', `bv-quote-card-${index}`);
+
+    const head = document.createElement('div');
+    head.className = 'bv-quote-card-head';
+
+    const title = document.createElement('span');
+    title.className = 'bv-badge';
+    title.textContent = item.label || `Excerpt ${index + 1}`;
+
+    const removeBtn = document.createElement('button');
+    removeBtn.type = 'button';
+    removeBtn.className = 'bv-btn bv-btn-sm';
+    removeBtn.textContent = 'Remove';
+    removeBtn.setAttribute('data-testid', `bv-quote-remove-${index}`);
+    removeBtn.addEventListener('click', () => {
+      inlineQuotes = inlineQuotes.filter((q) => q.id !== item.id);
+      renderInlineQuoteList();
+      void bridge.syncQuotes(inlineQuotes);
+      setActionStatus('Removed quote from inline comment list.');
+    });
+
+    head.append(title, removeBtn);
+
+    const excerpt = document.createElement('div');
+    excerpt.className = 'bv-muted-label';
+    excerpt.textContent = item.excerpt.slice(0, 140);
+
+    const commentInput = document.createElement('input');
+    commentInput.type = 'text';
+    commentInput.className = 'bv-input';
+    commentInput.placeholder = 'Add inline comment...';
+    commentInput.value = item.comment;
+    commentInput.setAttribute('data-testid', `bv-quote-comment-input-${index}`);
+    commentInput.addEventListener('input', () => {
+      item.comment = commentInput.value;
+      const updated = formatInlineQuotesPayload(inlineQuotes);
+      if (previewEl) previewEl.textContent = updated;
+      void bridge.syncQuotes(inlineQuotes);
+    });
+
+    card.append(head, excerpt, commentInput);
+    listEl.appendChild(card);
+  });
+}
+
+async function addInlineQuote(excerpt: string, label?: string, comment = ''): Promise<void> {
+  inlineQuotes.push({
+    id: `q-${nextQuoteSeq++}`,
+    label,
+    excerpt,
+    comment,
+  });
+  renderInlineQuoteList();
+  await bridge.syncQuotes(inlineQuotes);
+  setActionStatus(
+    label ? `Prepared quote pill for ${label} (${inlineQuotes.length} total).` : `Attached quote pill to chat (${inlineQuotes.length} total).`
+  );
+}
+
+async function handleQuote(issue: BeadIssue): Promise<void> {
+  await addInlineQuote(formatQuotePayload(issue), issue.id, '');
 }
 
 async function handleAgentMessage(issue: BeadIssue, target: 'current' | 'new'): Promise<void> {
@@ -135,12 +217,9 @@ async function selectIssue(issue: BeadIssue): Promise<void> {
   selectedIssue = issue;
   const bodyEl = document.getElementById('inspector-body');
   const quoteBtn = document.getElementById('quote-btn') as HTMLButtonElement | null;
-  const quotePreview = document.getElementById('quote-preview');
-  if (!bodyEl || !quoteBtn || !quotePreview || !currentSnapshot) return;
+  if (!bodyEl || !quoteBtn || !currentSnapshot) return;
 
   quoteBtn.disabled = false;
-  quotePreview.textContent = '';
-  document.getElementById('quote-clear-btn')?.classList.add('is-hidden');
 
   let comments = issue.comments || [];
   try {
@@ -177,7 +256,7 @@ function switchTab(nextTab: TabKey): void {
   }
   const treeToolbar = document.getElementById('tree-toolbar');
   if (treeToolbar) {
-    treeToolbar.classList.toggle('is-hidden', activeTab !== 'tree');
+    treeToolbar.classList.toggle('is-hidden', activeTab === 'board');
   }
   renderAllViews();
 }
@@ -219,7 +298,8 @@ function renderAllViews(): void {
       selectedId,
       dagState,
       (issue) => void selectIssue(issue),
-      () => renderAllViews()
+      () => renderAllViews(),
+      treeFilters
     );
   }
 
@@ -248,8 +328,22 @@ function renderAllViews(): void {
       (issue) => void handleResolveGate(issue),
       (beadId, runtime, prompt) => void handleSpawnAgent(beadId, runtime, prompt),
       (epicId, runtime, prompt) => void handleDriveEpic(epicId, runtime, prompt),
-      (action, targetId, reason) => void handleAutonomousControl(action, targetId, reason)
+      (action, targetId, reason) => void handleAutonomousControl(action, targetId, reason),
+      treeFilters,
+      gatesFilters,
+      () => renderAllViews(),
+      (action) => void handleGateWatch(action)
     );
+  }
+}
+
+async function handleGateWatch(action: 'check_now' | 'start' | 'stop'): Promise<void> {
+  try {
+    const status = await bridge.gateWatch(action, selectedWorkspace || undefined);
+    setActionStatus(status);
+    await refreshSnapshot(true);
+  } catch (err) {
+    setActionStatus(`Gate watch failed: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
@@ -431,11 +525,18 @@ function bindEvents(): void {
   });
 
   document.getElementById('quote-clear-btn')?.addEventListener('click', () => {
-    const previewEl = document.getElementById('quote-preview');
-    if (previewEl) previewEl.textContent = '';
-    document.getElementById('quote-clear-btn')?.classList.add('is-hidden');
+    inlineQuotes = [];
+    renderInlineQuoteList();
     void bridge.clearQuote();
-    setActionStatus('Cleared active quote pill.');
+    setActionStatus('Cleared active quote pills.');
+  });
+
+  document.getElementById('quote-send-all-btn')?.addEventListener('click', () => {
+    const combined = formatInlineQuotesPayload(inlineQuotes);
+    if (!combined) return;
+    void bridge.sendAgentMessage(combined, 'current').then((res) => {
+      setActionStatus(res);
+    });
   });
 
   const searchInput = document.getElementById('search-input') as HTMLInputElement | null;
@@ -477,11 +578,10 @@ function bindEvents(): void {
 async function init(): Promise<void> {
   quotePopover = new SelectionQuotePopover({
     onQuote: async (text, label) => {
-      const payload = await bridge.quoteText(text, label);
-      const previewEl = document.getElementById('quote-preview');
-      if (previewEl) previewEl.textContent = payload;
-      document.getElementById('quote-clear-btn')?.classList.remove('is-hidden');
-      setActionStatus('Attached quote pill to chat.');
+      await addInlineQuote(text, label, '');
+    },
+    onAddComment: async (text, comment, label) => {
+      await addInlineQuote(text, label, comment);
     },
     onAsk: async (text, question, target, label) => {
       const excerpt = formatExcerptQuote(text, label);

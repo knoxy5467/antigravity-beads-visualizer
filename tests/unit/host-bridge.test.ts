@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseToolPayload, readHttpError } from '../../src/ui/host-bridge.js';
+import {
+  formatInlineQuotesPayload,
+  parseToolPayload,
+  readHttpError,
+} from '../../src/ui/host-bridge.js';
 
 test('parseToolPayload throws tool error text when isError is true', () => {
   assert.throws(
@@ -74,4 +78,29 @@ test('readHttpError extracts JSON error fields and falls back cleanly', async ()
 
   const emptyRes = new Response('', { status: 502 });
   assert.equal(await readHttpError(emptyRes), 'HTTP 502');
+});
+
+test('formatInlineQuotesPayload stacks multiple quotes with inlined comments in order', () => {
+  assert.equal(formatInlineQuotesPayload([]), '');
+
+  const formatted = formatInlineQuotesPayload([
+    {
+      id: 'q-1',
+      label: 'bv-task-1',
+      excerpt: 'First excerpt text.',
+      comment: 'Fix the timeout.',
+    },
+    {
+      id: 'q-2',
+      label: 'bv-task-2',
+      excerpt: 'Second excerpt text.',
+      comment: '',
+    },
+  ]);
+
+  assert.match(formatted, /\[Quote: bv-task-1\]/);
+  assert.match(formatted, /> First excerpt text\./);
+  assert.match(formatted, /Comment: Fix the timeout\./);
+  assert.match(formatted, /\[Quote: bv-task-2\]/);
+  assert.match(formatted, /> Second excerpt text\./);
 });
