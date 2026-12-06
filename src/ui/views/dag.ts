@@ -2,43 +2,97 @@
 // id: src.ui-dag~981afd17
 // kind: code
 // summary: >-
-//   Render the interactive SVG Dependency DAG with edge filters, zoom controls, and neighbor highlights.
-//   Also: ui, dag, svg, dependency-graph, zoom, highlight
+//   Render the interactive SVG Dependency DAG with pan/zoom, non-row layouts, typed shapes, and text clipping.
+//   Also: ui, dag, svg, dependency-graph, zoom, pan, shapes, clip-path
 // status: active
 // weight: 0.85
 // tags: ["topic:ui", "ui", "scope:src", "src", "dag", "typescript"]
 // rationale: >-
-//   Visualizes directed dependency edges and highlights upstream and downstream neighbors on click.
-// applies: rendering svg dependency graph, filtering edge types, zooming graph canvas
+//   Visualizes dependency graphs with pointer panning, typed shapes, clipped labels, and instant selection feedback.
+// applies: rendering svg dependency graph, panning and zooming graph canvas, filtering nodes
 // seeded_questions:
-//   - "How does dag.ts render directed edges and neighbor highlights in SVG?"
+//   - "How does dag.ts render typed shapes, clip node text, and pan/zoom the camera?"
 //   - "src/ui/views/dag.ts renderDagView"
 // extras:
-//   code_hash: 12541eab7f069ee8
+//   code_hash: b30cc7690025839a
 // @scry.entry.end
 
 import {
+  DAG_NODE_HEIGHT,
+  DAG_NODE_WIDTH,
   buildDagLayout,
   filterDagIssues,
   getNeighborHighlight,
   listDagScopeOptions,
+  type DagLayoutMode,
 } from '../../core/dag.js';
 import type { BeadIssue, BeadSnapshot, IssueFilterState } from '../../core/graph.js';
 
 export interface DagViewState {
   visibleTypes: Set<string>;
   zoom: number;
+  panX: number;
+  panY: number;
+  layoutMode: DagLayoutMode;
   scopeId: string;
   includeExternal: boolean;
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const EDGE_TYPES = ['blocks', 'parent-child', 'discovered-from', 'relates-to'] as const;
-const NODE_WIDTH = 190;
-const NODE_HEIGHT = 56;
+
+type NodeShapeKind = 'hexagon' | 'diamond' | 'octagon' | 'pill' | 'dashed-rect' | 'rect';
+
+function shapeForType(issueType: string): NodeShapeKind {
+  const normalized = issueType.toLowerCase();
+  if (normalized === 'epic') return 'hexagon';
+  if (normalized === 'gate') return 'diamond';
+  if (normalized === 'bug') return 'octagon';
+  if (normalized === 'feature') return 'pill';
+  if (normalized === 'chore') return 'dashed-rect';
+  return 'rect';
+}
+
+function createShapeElement(shape: NodeShapeKind): SVGElement {
+  const w = DAG_NODE_WIDTH;
+  const h = DAG_NODE_HEIGHT;
+  if (shape === 'hexagon') {
+    const poly = document.createElementNS(SVG_NS, 'polygon');
+    poly.setAttribute('points', `14,0 ${w - 14},0 ${w},${h / 2} ${w - 14},${h} 14,${h} 0,${h / 2}`);
+    return poly;
+  }
+  if (shape === 'diamond') {
+    const poly = document.createElementNS(SVG_NS, 'polygon');
+    poly.setAttribute('points', `20,0 ${w - 20},0 ${w},${h / 2} ${w - 20},${h} 20,${h} 0,${h / 2}`);
+    return poly;
+  }
+  if (shape === 'octagon') {
+    const poly = document.createElementNS(SVG_NS, 'polygon');
+    poly.setAttribute('points', `12,0 ${w - 12},0 ${w},12 ${w},${h - 12} ${w - 12},${h} 12,${h} 0,${h - 12} 0,12`);
+    return poly;
+  }
+  const rect = document.createElementNS(SVG_NS, 'rect');
+  rect.setAttribute('width', String(w));
+  rect.setAttribute('height', String(h));
+  if (shape === 'pill') {
+    rect.setAttribute('rx', '28');
+    rect.setAttribute('ry', '28');
+  } else if (shape === 'dashed-rect') {
+    rect.setAttribute('rx', '4');
+    rect.setAttribute('stroke-dasharray', '5 3');
+  } else {
+    rect.setAttribute('rx', '8');
+  }
+  return rect;
+}
+
+function truncateText(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text;
+  return `${text.slice(0, Math.max(4, maxChars - 3))}...`;
+}
 
 /**
- * Render the Dependency DAG view with toolbar and SVG canvas.
+ * Render the Dependency DAG view with pan/zoom camera, typed SVG shapes, and clipped labels.
  */
 export function renderDagView(
   container: HTMLElement,
@@ -47,7 +101,8 @@ export function renderDagView(
   state: DagViewState,
   onSelect: (issue: BeadIssue) => void,
   onStateChange: () => void,
-  filters?: IssueFilterState
+  filters?: IssueFilterState,
+  onJumpToInspector?: () => void
 ): void {
   container.replaceChildren();
 
@@ -93,9 +148,31 @@ export function renderDagView(
     }
     onStateChange();
   });
-
   scopeLabel.appendChild(scopeSelect);
-  scopeGroup.appendChild(scopeLabel);
+
+  const layoutSelect = document.createElement('select');
+  layoutSelect.className = 'bv-select';
+  layoutSelect.setAttribute('data-testid', 'dag-layout-select');
+  layoutSelect.setAttribute('aria-label', 'DAG layout mode');
+  for (const [val, label] of [
+    ['hierarchical', 'Layered (Top-Down)'],
+    ['radial', 'Radial Cluster'],
+    ['flow', 'Flow (Left-Right)'],
+  ] as const) {
+    const opt = document.createElement('option');
+    opt.value = val;
+    opt.textContent = label;
+    opt.selected = state.layoutMode === val;
+    layoutSelect.appendChild(opt);
+  }
+  layoutSelect.addEventListener('change', () => {
+    const next = layoutSelect.value;
+    state.layoutMode =
+      next === 'radial' || next === 'flow' ? next : 'hierarchical';
+    onStateChange();
+  });
+
+  scopeGroup.append(scopeLabel, layoutSelect);
 
   if (state.scopeId !== 'all') {
     const extLabel = document.createElement('label');
@@ -145,7 +222,7 @@ export function renderDagView(
   zoomOutBtn.textContent = '-';
   zoomOutBtn.setAttribute('data-testid', 'dag-zoom-out');
   zoomOutBtn.addEventListener('click', () => {
-    state.zoom = Math.max(0.55, Number((state.zoom - 0.15).toFixed(2)));
+    state.zoom = Math.max(0.35, Number((state.zoom - 0.15).toFixed(2)));
     onStateChange();
   });
 
@@ -160,7 +237,7 @@ export function renderDagView(
   zoomInBtn.textContent = '+';
   zoomInBtn.setAttribute('data-testid', 'dag-zoom-in');
   zoomInBtn.addEventListener('click', () => {
-    state.zoom = Math.min(1.6, Number((state.zoom + 0.15).toFixed(2)));
+    state.zoom = Math.min(2.2, Number((state.zoom + 0.15).toFixed(2)));
     onStateChange();
   });
 
@@ -171,8 +248,16 @@ export function renderDagView(
   zoomResetBtn.setAttribute('data-testid', 'dag-zoom-reset');
   zoomResetBtn.addEventListener('click', () => {
     state.zoom = 1;
+    state.panX = 0;
+    state.panY = 0;
     onStateChange();
   });
+
+  const zoomFitBtn = document.createElement('button');
+  zoomFitBtn.type = 'button';
+  zoomFitBtn.className = 'bv-btn bv-btn-sm';
+  zoomFitBtn.textContent = 'Fit';
+  zoomFitBtn.setAttribute('data-testid', 'dag-zoom-fit');
 
   const scopedIssues = filterDagIssues(
     snapshot.issues,
@@ -186,11 +271,16 @@ export function renderDagView(
   countBadge.className = 'bv-badge';
   countBadge.setAttribute('data-testid', 'dag-match-count');
   countBadge.textContent = `Showing ${scopedIssues.length} / ${snapshot.issues.length}`;
-  zoomGroup.append(zoomOutBtn, zoomLabel, zoomInBtn, zoomResetBtn, countBadge);
-  toolbar.append(scopeGroup, filterGroup, zoomGroup);
+  zoomGroup.append(zoomOutBtn, zoomLabel, zoomInBtn, zoomResetBtn, zoomFitBtn, countBadge);
+
+  const legend = document.createElement('div');
+  legend.className = 'bv-dag-legend';
+  legend.textContent = 'Shapes: Hexagon = Epic | Rect = Task | Diamond = Gate | Octagon = Bug | Pill = Feature | Dashed = Chore';
+
+  toolbar.append(scopeGroup, filterGroup, zoomGroup, legend);
   container.appendChild(toolbar);
 
-  const layout = buildDagLayout(scopedIssues);
+  const layout = buildDagLayout(scopedIssues, state.layoutMode);
   if (layout.nodes.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'bv-empty-state';
@@ -211,14 +301,43 @@ export function renderDagView(
     ? getNeighborHighlight(selectedId, layout.edges)
     : { upstream: new Set<string>(), downstream: new Set<string>() };
 
+  if (selectedId) {
+    const selectedIssue = issueById.get(selectedId);
+    if (selectedIssue) {
+      const banner = document.createElement('div');
+      banner.className = 'bv-dag-selected-banner';
+      banner.setAttribute('data-testid', 'dag-selected-banner');
+
+      const info = document.createElement('div');
+      info.className = 'bv-dag-selected-info';
+      const typeKey = (selectedIssue.issue_type || 'task').toLowerCase();
+      const badge = document.createElement('span');
+      badge.className = `bv-type-badge bv-type-${typeKey}`;
+      badge.textContent = typeKey.toUpperCase();
+      const text = document.createElement('span');
+      text.textContent = `${selectedIssue.id} (${selectedIssue.status || 'open'}) - ${selectedIssue.title} | ${highlight.upstream.size} in, ${highlight.downstream.size} out`;
+      info.append(badge, text);
+
+      const jumpBtn = document.createElement('button');
+      jumpBtn.type = 'button';
+      jumpBtn.className = 'bv-btn bv-btn-sm bv-btn-primary';
+      jumpBtn.textContent = 'Jump to Inspector';
+      jumpBtn.setAttribute('data-testid', 'dag-jump-inspector');
+      jumpBtn.addEventListener('click', () => onJumpToInspector?.());
+
+      banner.append(info, jumpBtn);
+      container.appendChild(banner);
+    }
+  }
+
   const scrollWrap = document.createElement('div');
   scrollWrap.className = 'bv-dag-scroll';
+  scrollWrap.setAttribute('data-testid', 'bv-dag-viewport');
 
   const svg = document.createElementNS(SVG_NS, 'svg');
   svg.setAttribute('data-testid', 'bv-dag-svg');
-  svg.setAttribute('viewBox', `0 0 ${baseWidth} ${baseHeight}`);
-  svg.setAttribute('width', String(Math.round(baseWidth * state.zoom)));
-  svg.setAttribute('height', String(Math.round(baseHeight * state.zoom)));
+  svg.setAttribute('width', '100%');
+  svg.setAttribute('height', '100%');
   svg.classList.add('bv-dag-svg');
 
   const defs = document.createElementNS(SVG_NS, 'defs');
@@ -236,66 +355,211 @@ export function renderDagView(
   defs.appendChild(marker);
   svg.appendChild(defs);
 
+  const camera = document.createElementNS(SVG_NS, 'g');
+  camera.setAttribute('data-testid', 'bv-dag-camera');
+  const applyCameraTransform = () => {
+    camera.setAttribute('transform', `translate(${state.panX}, ${state.panY}) scale(${state.zoom})`);
+    zoomLabel.textContent = `${Math.round(state.zoom * 100)}%`;
+  };
+  applyCameraTransform();
+  svg.appendChild(camera);
+
   for (const edge of layout.edges) {
     if (!state.visibleTypes.has(edge.type)) continue;
     const fromPos = posById.get(edge.from);
     const toPos = posById.get(edge.to);
     if (!fromPos || !toPos) continue;
 
-    const x1 = fromPos.x + NODE_WIDTH;
-    const y1 = fromPos.y + NODE_HEIGHT / 2;
-    const x2 = toPos.x;
-    const y2 = toPos.y + NODE_HEIGHT / 2;
-    const midX = (x1 + x2) / 2;
+    let d: string;
+    if (state.layoutMode === 'flow') {
+      const x1 = fromPos.x + DAG_NODE_WIDTH;
+      const y1 = fromPos.y + DAG_NODE_HEIGHT / 2;
+      const x2 = toPos.x;
+      const y2 = toPos.y + DAG_NODE_HEIGHT / 2;
+      const midX = (x1 + x2) / 2;
+      d = `M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2} ${y2}`;
+    } else if (state.layoutMode === 'radial') {
+      const x1 = fromPos.x + DAG_NODE_WIDTH / 2;
+      const y1 = fromPos.y + DAG_NODE_HEIGHT / 2;
+      const x2 = toPos.x + DAG_NODE_WIDTH / 2;
+      const y2 = toPos.y + DAG_NODE_HEIGHT / 2;
+      const cx = (x1 + x2) / 2;
+      const cy = (y1 + y2) / 2 - 20;
+      d = `M ${x1} ${y1} Q ${cx} ${cy}, ${x2} ${y2}`;
+    } else {
+      const x1 = fromPos.x + DAG_NODE_WIDTH / 2;
+      const y1 = fromPos.y + DAG_NODE_HEIGHT;
+      const x2 = toPos.x + DAG_NODE_WIDTH / 2;
+      const y2 = toPos.y;
+      const midY = (y1 + y2) / 2;
+      d = `M ${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2}`;
+    }
 
     const path = document.createElementNS(SVG_NS, 'path');
-    path.setAttribute('d', `M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2} ${y2}`);
+    path.setAttribute('d', d);
     path.setAttribute('data-testid', `dag-edge-${edge.type}`);
     path.setAttribute('class', `bv-dag-edge bv-edge-${edge.type}`);
     path.setAttribute('marker-end', 'url(#bv-arrow)');
     if (selectedId && (edge.from === selectedId || edge.to === selectedId)) {
       path.classList.add('is-highlighted');
     }
-    svg.appendChild(path);
+    camera.appendChild(path);
   }
+
+  let suppressNextClick = false;
 
   for (const node of layout.nodes) {
     const pos = posById.get(node.id);
     const issue = issueById.get(node.id);
     if (!pos || !issue) continue;
 
+    const typeKey = (node.issueType || 'task').toLowerCase();
+    const shapeKind = shapeForType(typeKey);
+    const isPolygon = shapeKind === 'hexagon' || shapeKind === 'diamond' || shapeKind === 'octagon';
+    const clipX = isPolygon ? 20 : 10;
+    const clipW = isPolygon ? DAG_NODE_WIDTH - 40 : DAG_NODE_WIDTH - 20;
+    const safeClipId = `bv-clip-${node.id.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+
+    const clipPath = document.createElementNS(SVG_NS, 'clipPath');
+    clipPath.setAttribute('id', safeClipId);
+    const clipRect = document.createElementNS(SVG_NS, 'rect');
+    clipRect.setAttribute('x', String(clipX));
+    clipRect.setAttribute('y', '4');
+    clipRect.setAttribute('width', String(clipW));
+    clipRect.setAttribute('height', String(DAG_NODE_HEIGHT - 8));
+    clipPath.appendChild(clipRect);
+    defs.appendChild(clipPath);
+
     const group = document.createElementNS(SVG_NS, 'g');
     group.setAttribute('data-testid', `dag-node-${node.id}`);
+    group.setAttribute('data-node-shape', shapeKind);
+    group.setAttribute('data-issue-type', typeKey);
+    group.setAttribute('data-status', node.status);
+    group.setAttribute('data-priority', String(node.priority));
     group.setAttribute('transform', `translate(${pos.x}, ${pos.y})`);
     group.classList.add('bv-dag-node');
+    if (node.status === 'in_progress') {
+      group.classList.add('is-in-progress');
+    }
     if (selectedId === node.id) {
       group.classList.add('is-selected');
     } else if (highlight.upstream.has(node.id) || highlight.downstream.has(node.id)) {
       group.classList.add('is-neighbor');
     }
 
-    const rect = document.createElementNS(SVG_NS, 'rect');
-    rect.setAttribute('width', String(NODE_WIDTH));
-    rect.setAttribute('height', String(NODE_HEIGHT));
-    rect.setAttribute('rx', '8');
-    rect.classList.add('bv-dag-rect');
+    const shapeEl = createShapeElement(shapeKind);
+    shapeEl.classList.add('bv-dag-rect');
 
-    const titleText = document.createElementNS(SVG_NS, 'text');
-    titleText.setAttribute('x', '10');
-    titleText.setAttribute('y', '21');
-    titleText.classList.add('bv-dag-id');
-    titleText.textContent = `${node.id} (${node.status})`;
+    const contentGroup = document.createElementNS(SVG_NS, 'g');
+    contentGroup.setAttribute('clip-path', `url(#${safeClipId})`);
+
+    const pillRect = document.createElementNS(SVG_NS, 'rect');
+    pillRect.setAttribute('x', String(clipX));
+    pillRect.setAttribute('y', '8');
+    pillRect.setAttribute('width', '54');
+    pillRect.setAttribute('height', '16');
+    pillRect.setAttribute('rx', '4');
+    pillRect.classList.add('bv-dag-type-pill', `bv-type-${typeKey}`);
+
+    const typeText = document.createElementNS(SVG_NS, 'text');
+    typeText.setAttribute('x', String(clipX + 27));
+    typeText.setAttribute('y', '19');
+    typeText.setAttribute('text-anchor', 'middle');
+    typeText.setAttribute('data-testid', `dag-type-badge-${node.id}`);
+    typeText.classList.add('bv-dag-type-text');
+    typeText.textContent = typeKey.toUpperCase().slice(0, 7);
+
+    const statusText = document.createElementNS(SVG_NS, 'text');
+    statusText.setAttribute('x', String(clipX + 60));
+    statusText.setAttribute('y', '19');
+    statusText.classList.add('bv-dag-status');
+    statusText.textContent = truncateText(node.status, 13);
+
+    const idText = document.createElementNS(SVG_NS, 'text');
+    idText.setAttribute('x', String(clipX));
+    idText.setAttribute('y', '38');
+    idText.classList.add('bv-dag-id');
+    idText.textContent = truncateText(node.id, 22);
 
     const subText = document.createElementNS(SVG_NS, 'text');
-    subText.setAttribute('x', '10');
-    subText.setAttribute('y', '40');
+    subText.setAttribute('x', String(clipX));
+    subText.setAttribute('y', '55');
     subText.classList.add('bv-dag-title');
-    subText.textContent = node.title.length > 23 ? `${node.title.slice(0, 22)}...` : node.title;
+    subText.textContent = truncateText(node.title, isPolygon ? 21 : 25);
 
-    group.append(rect, titleText, subText);
-    group.addEventListener('click', () => onSelect(issue));
-    svg.appendChild(group);
+    contentGroup.append(pillRect, typeText, statusText, idText, subText);
+    group.append(shapeEl, contentGroup);
+    group.addEventListener('click', () => {
+      if (suppressNextClick) {
+        suppressNextClick = false;
+        return;
+      }
+      onSelect(issue);
+    });
+    camera.appendChild(group);
   }
+
+  scrollWrap.addEventListener('pointerdown', (downEvent) => {
+    if (downEvent.button !== 0) return;
+    const startX = downEvent.clientX;
+    const startY = downEvent.clientY;
+    const originPanX = state.panX;
+    const originPanY = state.panY;
+    let moved = false;
+    scrollWrap.classList.add('is-panning');
+
+    const handleMove = (moveEvent: PointerEvent) => {
+      const dx = moveEvent.clientX - startX;
+      const dy = moveEvent.clientY - startY;
+      if (Math.hypot(dx, dy) > 4) {
+        moved = true;
+      }
+      state.panX = Math.round(originPanX + dx);
+      state.panY = Math.round(originPanY + dy);
+      applyCameraTransform();
+    };
+
+    const handleUp = () => {
+      scrollWrap.classList.remove('is-panning');
+      if (moved) {
+        suppressNextClick = true;
+      }
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('pointercancel', handleUp);
+    };
+
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointercancel', handleUp);
+  });
+
+  scrollWrap.addEventListener(
+    'wheel',
+    (wheelEvent) => {
+      wheelEvent.preventDefault();
+      if (wheelEvent.ctrlKey || wheelEvent.metaKey) {
+        const delta = wheelEvent.deltaY < 0 ? 0.1 : -0.1;
+        state.zoom = Math.min(2.2, Math.max(0.35, Number((state.zoom + delta).toFixed(2))));
+      } else {
+        state.panX = Math.round(state.panX - wheelEvent.deltaX);
+        state.panY = Math.round(state.panY - wheelEvent.deltaY);
+      }
+      applyCameraTransform();
+    },
+    { passive: false }
+  );
+
+  zoomFitBtn.addEventListener('click', () => {
+    const viewW = Math.max(240, scrollWrap.clientWidth || 640);
+    const viewH = Math.max(240, scrollWrap.clientHeight || 420);
+    const scaleX = viewW / Math.max(1, baseWidth);
+    const scaleY = viewH / Math.max(1, baseHeight);
+    state.zoom = Math.min(1, Math.max(0.4, Number(Math.min(scaleX, scaleY).toFixed(2))));
+    state.panX = Math.round((viewW - baseWidth * state.zoom) / 2);
+    state.panY = Math.round((viewH - baseHeight * state.zoom) / 2);
+    applyCameraTransform();
+  });
 
   scrollWrap.appendChild(svg);
   container.appendChild(scrollWrap);

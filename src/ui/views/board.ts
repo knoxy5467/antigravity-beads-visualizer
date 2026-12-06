@@ -14,7 +14,7 @@
 //   - "How does board.ts classify and group issues across the four workflow lanes?"
 //   - "src/ui/views/board.ts renderBoardView"
 // extras:
-//   code_hash: 3475d9a74b82a9e1
+//   code_hash: f038cb656bc01903
 // @scry.entry.end
 
 import { listHierarchyScopeOptions, type BeadIssue, type BeadSnapshot } from '../../core/graph.js';
@@ -31,6 +31,10 @@ import {
 export interface BoardViewState {
   groupBy: LaneGroupBy;
   filters: BoardFilterState;
+  tasksOnly?: boolean;
+  compact?: boolean;
+  collapsedLanes?: Set<LaneKey>;
+  laneLimits?: Partial<Record<LaneKey, number>>;
 }
 
 interface BoardDomRefs {
@@ -41,6 +45,8 @@ interface BoardDomRefs {
   prioritySelect: HTMLSelectElement;
   assigneeSelect: HTMLSelectElement;
   groupSelect: HTMLSelectElement;
+  tasksOnlyCheckbox: HTMLInputElement;
+  densityCheckbox: HTMLInputElement;
   laneCheckboxes: Map<LaneKey, HTMLInputElement>;
   grid: HTMLDivElement;
 }
@@ -162,7 +168,36 @@ function createBoardDom(
     laneCheckboxes.set(def.key, cb);
   }
 
-  toolbar.append(searchInput, epicSelect, prioritySelect, assigneeSelect, groupLabel, laneGroup);
+  const tasksOnlyLabel = document.createElement('label');
+  tasksOnlyLabel.className = 'bv-checkbox-label';
+  const tasksOnlyCheckbox = document.createElement('input');
+  tasksOnlyCheckbox.type = 'checkbox';
+  tasksOnlyCheckbox.checked = Boolean(state.tasksOnly);
+  tasksOnlyCheckbox.setAttribute('data-testid', 'board-tasks-only');
+  const tasksOnlyText = document.createElement('span');
+  tasksOnlyText.textContent = 'Tasks Only';
+  tasksOnlyLabel.append(tasksOnlyCheckbox, tasksOnlyText);
+
+  const densityLabel = document.createElement('label');
+  densityLabel.className = 'bv-checkbox-label';
+  const densityCheckbox = document.createElement('input');
+  densityCheckbox.type = 'checkbox';
+  densityCheckbox.checked = state.compact ?? true;
+  densityCheckbox.setAttribute('data-testid', 'board-density-toggle');
+  const densityText = document.createElement('span');
+  densityText.textContent = 'Compact';
+  densityLabel.append(densityCheckbox, densityText);
+
+  toolbar.append(
+    searchInput,
+    epicSelect,
+    prioritySelect,
+    assigneeSelect,
+    groupLabel,
+    tasksOnlyLabel,
+    densityLabel,
+    laneGroup
+  );
 
   const grid = document.createElement('div');
   grid.className = 'bv-board-grid';
@@ -178,6 +213,8 @@ function createBoardDom(
     prioritySelect,
     assigneeSelect,
     groupSelect,
+    tasksOnlyCheckbox,
+    densityCheckbox,
     laneCheckboxes,
     grid,
   };
@@ -200,6 +237,14 @@ function createBoardDom(
   });
   groupSelect.addEventListener('change', () => {
     refs.state.groupBy = groupSelect.value as LaneGroupBy;
+    refs.onStateChange();
+  });
+  tasksOnlyCheckbox.addEventListener('change', () => {
+    refs.state.tasksOnly = tasksOnlyCheckbox.checked;
+    refs.onStateChange();
+  });
+  densityCheckbox.addEventListener('change', () => {
+    refs.state.compact = densityCheckbox.checked;
     refs.onStateChange();
   });
   for (const [laneKey, cb] of laneCheckboxes.entries()) {
@@ -272,12 +317,17 @@ export function renderBoardView(
   }
   refs.prioritySelect.value = state.filters.priority;
   refs.groupSelect.value = state.groupBy;
+  refs.tasksOnlyCheckbox.checked = Boolean(state.tasksOnly);
+  refs.densityCheckbox.checked = state.compact ?? true;
   for (const laneKey of LANE_KEYS) {
     const cb = refs.laneCheckboxes.get(laneKey);
     if (cb) cb.checked = state.filters.visibleLanes.has(laneKey);
   }
 
-  const lanes = filterWorkflowLanes(snapshot.issues, snapshot.blocked, state.filters);
+  const boardIssues = state.tasksOnly
+    ? snapshot.issues.filter((item) => (item.issue_type || 'task').toLowerCase() !== 'epic')
+    : snapshot.issues;
+  const lanes = filterWorkflowLanes(boardIssues, snapshot.blocked, state.filters);
   const visibleDefs = LANE_DEFS.filter((def) => state.filters.visibleLanes.has(def.key));
   const grid = refs.grid;
   grid.replaceChildren();
@@ -293,6 +343,9 @@ export function renderBoardView(
   }
 
   grid.style.setProperty('--bv-lane-cols', String(visibleDefs.length));
+  const collapsedLanes = state.collapsedLanes ?? (state.collapsedLanes = new Set());
+  const laneLimits = state.laneLimits ?? (state.laneLimits = {});
+  const isCompact = state.compact ?? true;
 
   for (const def of visibleDefs) {
     const col = document.createElement('section');
@@ -300,15 +353,29 @@ export function renderBoardView(
     col.setAttribute('data-testid', `lane-${def.key}`);
 
     const items = lanes[def.key];
+    const isCollapsed = collapsedLanes.has(def.key);
     const header = document.createElement('div');
     header.className = 'bv-lane-header';
-    const title = document.createElement('h3');
-    title.textContent = def.label;
+    const collapseBtn = document.createElement('button');
+    collapseBtn.type = 'button';
+    collapseBtn.className = 'bv-lane-collapse-btn';
+    collapseBtn.setAttribute('data-testid', `board-lane-collapse-${def.key}`);
+    collapseBtn.textContent = `${isCollapsed ? '+' : '-'} ${def.label}`;
+    collapseBtn.addEventListener('click', () => {
+      if (collapsedLanes.has(def.key)) collapsedLanes.delete(def.key);
+      else collapsedLanes.add(def.key);
+      onStateChange();
+    });
     const count = document.createElement('span');
     count.className = 'bv-badge';
     count.textContent = String(items.length);
-    header.append(title, count);
+    header.append(collapseBtn, count);
     col.appendChild(header);
+
+    if (isCollapsed) {
+      grid.appendChild(col);
+      continue;
+    }
 
     if (items.length === 0) {
       const emptyLane = document.createElement('div');
@@ -319,7 +386,9 @@ export function renderBoardView(
       continue;
     }
 
-    const groups = groupLaneItems(items, state.groupBy);
+    const limit = laneLimits[def.key] ?? 12;
+    const cappedItems = items.slice(0, limit);
+    const groups = groupLaneItems(cappedItems, state.groupBy);
     for (const [groupKey, groupItems] of groups.entries()) {
       if (state.groupBy !== 'all') {
         const groupHeader = document.createElement('div');
@@ -328,28 +397,52 @@ export function renderBoardView(
         col.appendChild(groupHeader);
       }
       for (const item of groupItems) {
+        const typeKey = (item.issue_type || 'task').toLowerCase();
+        const statusKey = item.status || 'open';
         const card = document.createElement('button');
         card.type = 'button';
-        card.className = 'bv-lane-card';
+        card.className = isCompact ? 'bv-lane-card is-compact' : 'bv-lane-card';
+        if (statusKey === 'in_progress') card.classList.add('is-in-progress');
         if (selectedId === item.id) card.classList.add('is-selected');
+        card.setAttribute('data-issue-type', typeKey);
+        card.setAttribute('data-status', statusKey);
+        card.setAttribute('data-priority', String(item.priority ?? 2));
         card.setAttribute('data-testid', `board-card-${item.id}`);
 
         const cardId = document.createElement('div');
         cardId.className = 'bv-card-id';
-        cardId.textContent = `${item.id} | P${item.priority ?? 2}`;
+        const typePill = document.createElement('span');
+        typePill.className = `bv-type-badge bv-type-${typeKey}`;
+        typePill.textContent = typeKey.toUpperCase();
+        cardId.append(typePill, document.createTextNode(` ${item.id} | P${item.priority ?? 2}`));
 
         const cardTitle = document.createElement('div');
         cardTitle.className = 'bv-card-title';
         cardTitle.textContent = item.title;
 
-        const cardMeta = document.createElement('div');
-        cardMeta.className = 'bv-card-meta';
-        cardMeta.textContent = item.assignee || 'unassigned';
-
-        card.append(cardId, cardTitle, cardMeta);
+        card.append(cardId, cardTitle);
+        if (!isCompact) {
+          const cardMeta = document.createElement('div');
+          cardMeta.className = 'bv-card-meta';
+          cardMeta.textContent = item.assignee || 'unassigned';
+          card.appendChild(cardMeta);
+        }
         card.addEventListener('click', () => onSelect(item));
         col.appendChild(card);
       }
+    }
+
+    if (items.length > cappedItems.length) {
+      const moreBtn = document.createElement('button');
+      moreBtn.type = 'button';
+      moreBtn.className = 'bv-btn bv-btn-sm';
+      moreBtn.setAttribute('data-testid', `board-lane-more-${def.key}`);
+      moreBtn.textContent = `Show more (${items.length - cappedItems.length} remaining)`;
+      moreBtn.addEventListener('click', () => {
+        laneLimits[def.key] = limit + 20;
+        onStateChange();
+      });
+      col.appendChild(moreBtn);
     }
 
     grid.appendChild(col);

@@ -14,7 +14,7 @@
 //   - "How does buildEpicTree nest meta-epics, sub-epics, and tasks?"
 //   - "src/core/graph.ts buildEpicTree"
 // extras:
-//   code_hash: 241314c57e396caa
+//   code_hash: 0b875a349abc1e3c
 // @scry.entry.end
 
 export interface BeadDependency {
@@ -57,10 +57,11 @@ export interface IssueFilterState {
   search: string;
   statuses: Set<string>;
   priority: string;
+  issueType?: string;
 }
 
 /**
- * Return true when an issue matches the shared search, status, and priority filters.
+ * Return true when an issue matches the shared search, status, priority, and type filters.
  */
 export function matchesIssueFilter(issue: BeadIssue, filters: IssueFilterState): boolean {
   const status = issue.status || 'open';
@@ -69,6 +70,12 @@ export function matchesIssueFilter(issue: BeadIssue, filters: IssueFilterState):
   }
   if (filters.priority !== 'all' && String(issue.priority ?? 2) !== filters.priority) {
     return false;
+  }
+  if (filters.issueType && filters.issueType !== 'all') {
+    const issueType = (issue.issue_type || 'task').toLowerCase();
+    if (issueType !== filters.issueType.toLowerCase()) {
+      return false;
+    }
   }
   const query = filters.search.trim().toLowerCase();
   if (!query) {
@@ -138,6 +145,7 @@ export interface TreeFilterState {
   search: string;
   statuses: Set<string>;
   priority: string;
+  issueType?: string;
 }
 
 export interface ScopeOption {
@@ -270,6 +278,11 @@ export function matchesTreeFilter(issue: BeadIssue, filters: TreeFilterState): b
   if (filters.priority !== 'all') {
     const priority = String(issue.priority ?? 2);
     if (priority !== filters.priority) return false;
+  }
+
+  if (filters.issueType && filters.issueType !== 'all') {
+    const issueType = (issue.issue_type || 'task').toLowerCase();
+    if (issueType !== filters.issueType.toLowerCase()) return false;
   }
 
   return true;

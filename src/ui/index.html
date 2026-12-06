@@ -25,16 +25,18 @@
       <select id="workspace-select" class="bv-select bv-select-sm" data-testid="bv-workspace-select" aria-label="Workspace selector"></select>
       <span class="bv-badge bv-workspace-path" data-testid="bv-workspace-badge">loading...</span>
     </div>
+    <div id="stats-bar" class="bv-stats-bar" data-testid="bv-stats-bar">Total: 0</div>
   </header>
 
   <nav class="bv-tabs" aria-label="Visualizer views">
     <button id="tab-tree" class="bv-tab is-active" type="button" data-testid="tab-tree">Tree</button>
     <button id="tab-dag" class="bv-tab" type="button" data-testid="tab-dag">DAG</button>
     <button id="tab-board" class="bv-tab" type="button" data-testid="tab-board">Board</button>
+    <button id="tab-workflows" class="bv-tab" type="button" data-testid="tab-workflows">Flows</button>
     <button id="tab-gates" class="bv-tab" type="button" data-testid="tab-gates">Gates</button>
   </nav>
 
-  <main class="bv-layout">
+  <main class="bv-layout" data-color-mode="type">
     <section class="bv-main-panel">
       <div id="tree-toolbar" class="bv-subtoolbar">
         <input id="search-input" class="bv-input" type="search" placeholder="Search id, title, or assignee..." data-testid="bv-search-input" />
@@ -64,23 +66,39 @@
             <option value="2">P2</option>
             <option value="3">P3</option>
           </select>
+          <select id="type-filter" class="bv-select" data-testid="bv-type-filter" aria-label="Task type filter">
+            <option value="all">All Types</option>
+            <option value="epic">epic</option>
+            <option value="task">task</option>
+            <option value="bug">bug</option>
+            <option value="feature">feature</option>
+            <option value="chore">chore</option>
+            <option value="gate">gate</option>
+          </select>
+          <select id="color-mode" class="bv-select" data-testid="bv-color-mode" aria-label="Color coding mode">
+            <option value="type">Color: Type</option>
+            <option value="status">Color: Status</option>
+            <option value="priority">Color: Priority</option>
+          </select>
         </div>
+        <details id="color-config" class="bv-color-config" data-testid="bv-color-config">
+          <summary>Type Colors</summary>
+          <div id="color-picker-grid" class="bv-color-picker-grid"></div>
+        </details>
       </div>
 
       <div id="view-tree" class="bv-view-panel" data-testid="bv-epic-tree"></div>
       <div id="view-dag" class="bv-view-panel is-hidden" data-testid="bv-dag-panel"></div>
       <div id="view-board" class="bv-view-panel is-hidden" data-testid="bv-board-panel"></div>
+      <div id="view-workflows" class="bv-view-panel is-hidden" data-testid="bv-workflows-panel"></div>
       <div id="view-gates" class="bv-view-panel is-hidden" data-testid="bv-gates-panel"></div>
     </section>
 
     <aside class="bv-inspector" data-testid="bv-inspector">
       <h2>Issue Inspector</h2>
       <div id="inspector-body" class="bv-inspector-empty">Select an epic or task to inspect details.</div>
-      <div class="bv-quote-box">
+      <div id="quote-bar" class="bv-quote-box is-hidden" data-testid="bv-quote-bar">
         <div class="bv-quote-controls">
-          <button id="quote-btn" class="bv-btn bv-btn-primary bv-btn-sm" type="button" data-testid="bv-quote-btn" disabled>
-            Quote Issue
-          </button>
           <button id="quote-send-all-btn" class="bv-btn bv-btn-sm bv-btn-primary is-hidden" type="button" data-testid="bv-quote-send-all">
             Send All
           </button>
@@ -90,8 +108,8 @@
         </div>
         <div id="quote-list" class="bv-quote-list" data-testid="bv-quote-list"></div>
         <pre id="quote-preview" class="bv-quote-preview" data-testid="bv-quote-preview"></pre>
-        <div id="action-status" class="bv-action-status" data-testid="bv-action-status"></div>
       </div>
+      <div id="action-status" class="bv-action-status" data-testid="bv-action-status"></div>
     </aside>
   </main>
 

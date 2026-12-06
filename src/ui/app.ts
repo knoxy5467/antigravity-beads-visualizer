@@ -14,13 +14,14 @@
 //   - "How does app.ts coordinate tab views, live polling, and inspector actions?"
 //   - "src/ui/app.ts renderAllViews"
 // extras:
-//   code_hash: 488659702847796f
+//   code_hash: fa9d03b0e91148c9
 // @scry.entry.end
 
 import { formatQuotePayload, type BeadIssue, type BeadSnapshot } from '../core/graph.js';
 import { LANE_KEYS } from '../core/lanes.js';
 import type {
   AutonomousControlAction,
+  CreateGateParams,
   ManagedAgentRuntime,
   SidecarStateSnapshot,
 } from '../../sidecars/beads-gatekeeper/types.js';
@@ -36,8 +37,22 @@ import { renderGatesView, type GatesFilterState } from './views/gates.js';
 import { renderInspector } from './views/inspector.js';
 import { SelectionQuotePopover } from './views/quote-popover.js';
 import { TREE_STATUS_OPTIONS, renderEpicTreeView, type TreeFilterState } from './views/tree.js';
+import { renderWorkflowsView } from './views/workflows.js';
 
-type TabKey = 'tree' | 'dag' | 'board' | 'gates';
+type TabKey = 'tree' | 'dag' | 'board' | 'workflows' | 'gates';
+type ColorMode = 'type' | 'status' | 'priority';
+
+const DEFAULT_TYPE_COLORS: Record<string, string> = {
+  epic: '#a371f7',
+  task: '#58a6ff',
+  bug: '#f85149',
+  feature: '#3fb950',
+  chore: '#8b949e',
+  gate: '#d29922',
+};
+
+const COLOR_MODE_STORAGE_KEY = 'bv-color-mode-v1';
+const TYPE_COLORS_STORAGE_KEY = 'bv-type-colors-v1';
 
 const bridge = createHostBridge();
 let currentSnapshot: BeadSnapshot | null = null;
@@ -51,7 +66,6 @@ let isRefreshing = false;
 let snapshotRequestId = 0;
 let selectionRequestId = 0;
 let lastLoadError: string | null = null;
-let quotePopover: SelectionQuotePopover | null = null;
 let inlineQuotes: InlineQuoteItem[] = [];
 let nextQuoteSeq = 1;
 
@@ -65,15 +79,21 @@ const treeFilters: TreeFilterState = {
   search: '',
   statuses: new Set<string>(TREE_STATUS_OPTIONS),
   priority: 'all',
+  issueType: 'all',
 };
 const dagState: DagViewState = {
   visibleTypes: new Set(['blocks', 'parent-child', 'discovered-from', 'relates-to']),
   zoom: 1,
+  panX: 0,
+  panY: 0,
+  layoutMode: 'hierarchical',
   scopeId: 'all',
   includeExternal: false,
 };
 const boardState: BoardViewState = {
   groupBy: 'all',
+  tasksOnly: false,
+  compact: true,
   filters: {
     search: '',
     epic: 'all',
@@ -105,10 +125,15 @@ function resetWorkspaceViewState(): void {
   lastLoadError = null;
   dagState.scopeId = 'all';
   dagState.includeExternal = false;
+  dagState.panX = 0;
+  dagState.panY = 0;
   boardState.filters.epic = 'all';
   boardState.filters.assignee = 'all';
+  inlineQuotes = [];
+  renderInlineQuoteList();
+  void bridge.clearQuote();
 
-  const tabKeys: TabKey[] = ['tree', 'dag', 'board', 'gates'];
+  const tabKeys: TabKey[] = ['tree', 'dag', 'board', 'workflows', 'gates'];
   for (const key of tabKeys) {
     document.getElementById(`view-${key}`)?.replaceChildren();
   }
@@ -117,14 +142,24 @@ function resetWorkspaceViewState(): void {
   if (bodyEl) {
     bodyEl.textContent = 'Select an epic or task to inspect details.';
   }
-  const quoteBtn = document.getElementById('quote-btn') as HTMLButtonElement | null;
-  if (quoteBtn) quoteBtn.disabled = true;
 
   const badgeEl = document.querySelector('[data-testid="bv-workspace-badge"]');
   if (badgeEl) badgeEl.textContent = 'loading...';
 }
 
+function renderStatsBar(snapshot: BeadSnapshot | null): void {
+  const statsEl = document.getElementById('stats-bar');
+  if (!statsEl) return;
+  if (!snapshot) {
+    statsEl.textContent = 'Total: 0';
+    return;
+  }
+  const s = snapshot.stats;
+  statsEl.textContent = `Total: ${s.total_issues} | Ready: ${s.ready_issues} | Active: ${s.in_progress_issues} | Blocked: ${s.blocked_issues} | Closed: ${s.closed_issues}`;
+}
+
 function renderInlineQuoteList(): void {
+  const barEl = document.getElementById('quote-bar');
   const listEl = document.getElementById('quote-list');
   const previewEl = document.getElementById('quote-preview');
   const clearBtn = document.getElementById('quote-clear-btn');
@@ -134,6 +169,7 @@ function renderInlineQuoteList(): void {
   if (previewEl) {
     previewEl.textContent = combined;
   }
+  barEl?.classList.toggle('is-hidden', inlineQuotes.length === 0);
   clearBtn?.classList.toggle('is-hidden', inlineQuotes.length === 0);
   sendAllBtn?.classList.toggle('is-hidden', inlineQuotes.length === 0);
 
@@ -216,38 +252,39 @@ async function selectIssue(issue: BeadIssue): Promise<void> {
   const targetWorkspace = selectedWorkspace;
   selectedIssue = issue;
   const bodyEl = document.getElementById('inspector-body');
-  const quoteBtn = document.getElementById('quote-btn') as HTMLButtonElement | null;
-  if (!bodyEl || !quoteBtn || !currentSnapshot) return;
+  if (!bodyEl || !currentSnapshot) return;
 
-  quoteBtn.disabled = false;
+  const renderWithComments = (comments: typeof issue.comments) => {
+    if (!currentSnapshot) return;
+    renderInspector(bodyEl, issue, comments || [], currentSnapshot, {
+      onSelectIssue: (targetIssue) => void selectIssue(targetIssue),
+      onQuoteIssue: (targetIssue) => void handleQuote(targetIssue),
+      onMessageAgent: (targetIssue, target) => void handleAgentMessage(targetIssue, target),
+      onCopyText: (text) => {
+        setActionStatus(`Spec path: ${text}`);
+      },
+    });
+  };
 
-  let comments = issue.comments || [];
+  renderWithComments(issue.comments || []);
+  renderAllViews();
+
   try {
     const fetched = await bridge.fetchIssueComments(issue.id, targetWorkspace || undefined);
-    if (fetched.length > 0) comments = fetched;
+    if (reqId !== selectionRequestId || !currentSnapshot || selectedWorkspace !== targetWorkspace) {
+      return;
+    }
+    if (fetched.length > 0) {
+      renderWithComments(fetched);
+    }
   } catch {
     // Keep snapshot comments when detail fetch is unavailable.
   }
-
-  if (reqId !== selectionRequestId || !currentSnapshot || selectedWorkspace !== targetWorkspace) {
-    return;
-  }
-
-  renderInspector(bodyEl, issue, comments, currentSnapshot, {
-    onSelectIssue: (targetIssue) => void selectIssue(targetIssue),
-    onQuoteIssue: (targetIssue) => void handleQuote(targetIssue),
-    onMessageAgent: (targetIssue, target) => void handleAgentMessage(targetIssue, target),
-    onCopyText: (text) => {
-      setActionStatus(`Spec path: ${text}`);
-    },
-  });
-
-  renderAllViews();
 }
 
 function switchTab(nextTab: TabKey): void {
   activeTab = nextTab;
-  const tabKeys: TabKey[] = ['tree', 'dag', 'board', 'gates'];
+  const tabKeys: TabKey[] = ['tree', 'dag', 'board', 'workflows', 'gates'];
   for (const key of tabKeys) {
     const tabBtn = document.getElementById(`tab-${key}`);
     const panel = document.getElementById(`view-${key}`);
@@ -256,18 +293,20 @@ function switchTab(nextTab: TabKey): void {
   }
   const treeToolbar = document.getElementById('tree-toolbar');
   if (treeToolbar) {
-    treeToolbar.classList.toggle('is-hidden', activeTab === 'board');
+    treeToolbar.classList.toggle('is-hidden', activeTab === 'board' || activeTab === 'workflows');
   }
   renderAllViews();
 }
 
 function renderAllViews(): void {
   if (!currentSnapshot) {
+    renderStatsBar(null);
     if (lastLoadError) {
       renderLoadError(lastLoadError);
     }
     return;
   }
+  renderStatsBar(currentSnapshot);
   const selectedId = selectedIssue ? selectedIssue.id : null;
 
   const treeEl = document.getElementById('view-tree');
@@ -283,9 +322,6 @@ function renderAllViews(): void {
         if (collapsedIds.has(id)) collapsedIds.delete(id);
         else collapsedIds.add(id);
         renderAllViews();
-      },
-      (anchor, issue) => {
-        quotePopover?.openForElement(anchor, formatQuotePayload(issue), issue.id);
       }
     );
   }
@@ -299,7 +335,10 @@ function renderAllViews(): void {
       dagState,
       (issue) => void selectIssue(issue),
       () => renderAllViews(),
-      treeFilters
+      treeFilters,
+      () => {
+        document.querySelector('[data-testid="bv-inspector"]')?.scrollIntoView({ behavior: 'smooth' });
+      }
     );
   }
 
@@ -311,6 +350,17 @@ function renderAllViews(): void {
       selectedId,
       boardState,
       () => renderAllViews(),
+      (issue) => void selectIssue(issue)
+    );
+  }
+
+  const flowsEl = document.getElementById('view-workflows');
+  if (flowsEl && activeTab === 'workflows') {
+    renderWorkflowsView(
+      flowsEl,
+      currentSnapshot,
+      currentSidecarState,
+      selectedId,
       (issue) => void selectIssue(issue)
     );
   }
@@ -332,8 +382,22 @@ function renderAllViews(): void {
       treeFilters,
       gatesFilters,
       () => renderAllViews(),
-      (action) => void handleGateWatch(action)
+      (action) => void handleGateWatch(action),
+      (params) => void handleCreateGate(params)
     );
+  }
+}
+
+async function handleCreateGate(params: CreateGateParams): Promise<void> {
+  try {
+    const status = await bridge.createGate({
+      ...params,
+      workspace: selectedWorkspace || undefined,
+    });
+    setActionStatus(status);
+    await refreshSnapshot(true);
+  } catch (err) {
+    setActionStatus(`Create gate failed: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
@@ -510,18 +574,104 @@ function updateAutoPoll(enabled: boolean): void {
   }
 }
 
+function loadTypeColors(): Record<string, string> {
+  try {
+    const raw = window.localStorage.getItem(TYPE_COLORS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Record<string, string>;
+      return { ...DEFAULT_TYPE_COLORS, ...parsed };
+    }
+  } catch {
+    // Ignore storage access errors in sandboxed iframes.
+  }
+  return { ...DEFAULT_TYPE_COLORS };
+}
+
+function applyTypeColors(colors: Record<string, string>): void {
+  for (const [key, value] of Object.entries(colors)) {
+    document.documentElement.style.setProperty(`--bv-type-${key}`, value);
+  }
+}
+
+function applyColorMode(mode: ColorMode): void {
+  const layoutEl = document.querySelector('.bv-layout');
+  if (layoutEl) {
+    layoutEl.setAttribute('data-color-mode', mode);
+  }
+  const selectEl = document.getElementById('color-mode') as HTMLSelectElement | null;
+  if (selectEl) {
+    selectEl.value = mode;
+  }
+}
+
+function initColorControls(): void {
+  const colors = loadTypeColors();
+  applyTypeColors(colors);
+
+  let savedMode: ColorMode = 'type';
+  try {
+    const rawMode = window.localStorage.getItem(COLOR_MODE_STORAGE_KEY);
+    if (rawMode === 'status' || rawMode === 'priority' || rawMode === 'type') {
+      savedMode = rawMode;
+    }
+  } catch {
+    // Ignore storage access errors.
+  }
+  applyColorMode(savedMode);
+
+  const grid = document.getElementById('color-picker-grid');
+  if (!grid) return;
+  grid.replaceChildren();
+
+  for (const typeKey of Object.keys(DEFAULT_TYPE_COLORS)) {
+    const label = document.createElement('label');
+    label.className = 'bv-color-picker-item';
+    const span = document.createElement('span');
+    span.textContent = typeKey;
+    const input = document.createElement('input');
+    input.type = 'color';
+    input.value = colors[typeKey] || DEFAULT_TYPE_COLORS[typeKey];
+    input.setAttribute('data-testid', `color-picker-${typeKey}`);
+    input.addEventListener('input', () => {
+      colors[typeKey] = input.value;
+      applyTypeColors(colors);
+      try {
+        window.localStorage.setItem(TYPE_COLORS_STORAGE_KEY, JSON.stringify(colors));
+      } catch {
+        // Ignore storage errors.
+      }
+    });
+    label.append(span, input);
+    grid.appendChild(label);
+  }
+
+  const resetBtn = document.createElement('button');
+  resetBtn.type = 'button';
+  resetBtn.className = 'bv-btn bv-btn-sm';
+  resetBtn.textContent = 'Reset Colors';
+  resetBtn.setAttribute('data-testid', 'color-picker-reset');
+  resetBtn.addEventListener('click', () => {
+    Object.assign(colors, DEFAULT_TYPE_COLORS);
+    applyTypeColors(colors);
+    try {
+      window.localStorage.removeItem(TYPE_COLORS_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors.
+    }
+    initColorControls();
+  });
+  grid.appendChild(resetBtn);
+}
+
 function bindEvents(): void {
   document.getElementById('tab-tree')?.addEventListener('click', () => switchTab('tree'));
   document.getElementById('tab-dag')?.addEventListener('click', () => switchTab('dag'));
   document.getElementById('tab-board')?.addEventListener('click', () => switchTab('board'));
+  document.getElementById('tab-workflows')?.addEventListener('click', () => switchTab('workflows'));
   document.getElementById('tab-gates')?.addEventListener('click', () => switchTab('gates'));
 
   document.getElementById('refresh-btn')?.addEventListener('click', () => {
     void refreshSnapshot(true);
-  });
-
-  document.getElementById('quote-btn')?.addEventListener('click', () => {
-    if (selectedIssue) void handleQuote(selectedIssue);
   });
 
   document.getElementById('quote-clear-btn')?.addEventListener('click', () => {
@@ -535,6 +685,9 @@ function bindEvents(): void {
     const combined = formatInlineQuotesPayload(inlineQuotes);
     if (!combined) return;
     void bridge.sendAgentMessage(combined, 'current').then((res) => {
+      inlineQuotes = [];
+      renderInlineQuoteList();
+      void bridge.clearQuote();
       setActionStatus(res);
     });
   });
@@ -562,6 +715,24 @@ function bindEvents(): void {
     renderAllViews();
   });
 
+  const typeSelect = document.getElementById('type-filter') as HTMLSelectElement | null;
+  typeSelect?.addEventListener('change', () => {
+    treeFilters.issueType = typeSelect.value;
+    renderAllViews();
+  });
+
+  const colorModeSelect = document.getElementById('color-mode') as HTMLSelectElement | null;
+  colorModeSelect?.addEventListener('change', () => {
+    const next = colorModeSelect.value;
+    const mode: ColorMode = next === 'status' || next === 'priority' ? next : 'type';
+    applyColorMode(mode);
+    try {
+      window.localStorage.setItem(COLOR_MODE_STORAGE_KEY, mode);
+    } catch {
+      // Ignore storage errors.
+    }
+  });
+
   const workspaceSelect = document.getElementById('workspace-select') as HTMLSelectElement | null;
   workspaceSelect?.addEventListener('change', () => {
     selectedWorkspace = workspaceSelect.value;
@@ -576,7 +747,9 @@ function bindEvents(): void {
 }
 
 async function init(): Promise<void> {
-  quotePopover = new SelectionQuotePopover({
+  void bridge.clearQuote();
+  initColorControls();
+  new SelectionQuotePopover({
     onQuote: async (text, label) => {
       await addInlineQuote(text, label, '');
     },

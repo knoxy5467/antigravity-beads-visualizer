@@ -14,7 +14,7 @@
 //   - "How does standalone server load synthetic fixtures vs live bd data?"
 //   - "src/standalone/server.ts loadBeadsSnapshot"
 // extras:
-//   code_hash: 5cee8e1adf8633b8
+//   code_hash: 804f64ac70d559e6
 // @scry.entry.end
 
 import { execFile } from 'node:child_process';
@@ -37,7 +37,12 @@ import { buildWorkflowLanes } from '../core/lanes.js';
 import { GatekeeperEngine } from '../../sidecars/beads-gatekeeper/gatekeeper.js';
 import { GateWatchCoordinator } from '../../sidecars/beads-gatekeeper/gate-watcher.js';
 import { resolvePluginDataDir, SidecarStateStore } from '../../sidecars/beads-gatekeeper/state-store.js';
-import type { ManagedAgentRuntime, SidecarStateSnapshot } from '../../sidecars/beads-gatekeeper/types.js';
+import type {
+  CreateGateParams,
+  GateCreateType,
+  ManagedAgentRuntime,
+  SidecarStateSnapshot,
+} from '../../sidecars/beads-gatekeeper/types.js';
 
 let liveGatekeeper: GatekeeperEngine | null = null;
 let liveGateWatcher: GateWatchCoordinator | null = null;
@@ -539,6 +544,19 @@ export async function runGateWatchAction(
 }
 
 /**
+ * Create a new Beads gate in live mode and refresh gate watch state.
+ */
+export async function runCreateGateAction(
+  workspacePath: string,
+  params: CreateGateParams
+): Promise<{ id?: string }> {
+  const { gatekeeper, watcher } = getLiveGateWatch();
+  const created = await gatekeeper.createGate(workspacePath, params);
+  await watcher.checkNow(workspacePath).catch(() => undefined);
+  return { id: created.id };
+}
+
+/**
  * Create the standalone HTTP server instance.
  */
 export function createStandaloneServer(): http.Server {
@@ -755,6 +773,60 @@ export function createStandaloneServer(): http.Server {
         }
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ ok: true, action, workspace: workspace ?? null }));
+      } catch (err) {
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: formatBdCommandError(err) }));
+      }
+      return;
+    }
+
+    if (urlPath === '/api/sidecar/create-gate' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const gateType =
+          body.gateType === 'human' ||
+          body.gateType === 'timer' ||
+          body.gateType === 'gh:run' ||
+          body.gateType === 'gh:pr'
+            ? (body.gateType as GateCreateType)
+            : null;
+        const blocksId = typeof body.blocksId === 'string' ? body.blocksId.trim() : '';
+        if (!gateType || !isValidBeadId(blocksId)) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Valid gateType and blocksId are required.' }));
+          return;
+        }
+        const workspace = await validateWorkspaceParam(
+          typeof body.workspace === 'string' ? body.workspace : null
+        );
+        if (workspace === null) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Workspace is not in allowed Beads workspaces' }));
+          return;
+        }
+        let createdId: string | undefined;
+        if (!process.env.BEADS_FIXTURE_PATH) {
+          const created = await runCreateGateAction(workspace ?? process.cwd(), {
+            gateType,
+            blocksId,
+            title: typeof body.title === 'string' ? body.title : undefined,
+            reason: typeof body.reason === 'string' ? body.reason : undefined,
+            awaitId: typeof body.awaitId === 'string' ? body.awaitId : undefined,
+            timeout: typeof body.timeout === 'string' ? body.timeout : undefined,
+          });
+          createdId = created.id;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            created: true,
+            gateId: createdId ?? null,
+            gateType,
+            blocksId,
+            workspace: workspace ?? null,
+          })
+        );
       } catch (err) {
         res.writeHead(500, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: formatBdCommandError(err) }));

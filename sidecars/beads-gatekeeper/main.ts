@@ -14,7 +14,7 @@
 //   - "How does main.ts restore monitored gates and initiate workflow conversations after a restart?"
 //   - "sidecars/beads-gatekeeper/main.ts runSidecarOnce"
 // extras:
-//   code_hash: 3a5f79390a7d3745
+//   code_hash: ae7404f0924df094
 // @scry.entry.end
 
 import path from "node:path";
@@ -255,6 +255,15 @@ export async function runSidecarOnce(
         }
       } catch {
         // Keep sidecar cycle active when an ad-hoc gate check fails.
+      }
+      continue;
+    }
+
+    if (command.type === "create_gate") {
+      try {
+        await gatekeeper.createGate(command.workspacePath, command);
+      } catch {
+        // Keep sidecar cycle active when gate creation fails.
       }
     }
   }

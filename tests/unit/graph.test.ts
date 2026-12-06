@@ -8,6 +8,7 @@ import {
   filterEpicTree,
   formatQuotePayload,
   listHierarchyScopeOptions,
+  matchesIssueFilter,
   type BeadIssue,
 } from '../../src/core/graph.js';
 
@@ -203,4 +204,18 @@ test('computeCompletion and filterEpicTree terminate cleanly on cyclic parent-ch
     priority: 'all',
   });
   assert.deepEqual(filtered, []);
+});
+
+test('matchesIssueFilter supports issueType filtering alongside status and priority', () => {
+  const taskIssue: BeadIssue = { id: 'bv-t1', title: 'Task 1', issue_type: 'task', status: 'open', priority: 1 };
+  const gateIssue: BeadIssue = { id: 'bv-g1', title: 'Gate 1', issue_type: 'gate', status: 'open', priority: 1 };
+
+  assert.equal(
+    matchesIssueFilter(taskIssue, { search: '', statuses: new Set(['open']), priority: 'all', issueType: 'gate' }),
+    false
+  );
+  assert.equal(
+    matchesIssueFilter(gateIssue, { search: '', statuses: new Set(['open']), priority: 'all', issueType: 'gate' }),
+    true
+  );
 });

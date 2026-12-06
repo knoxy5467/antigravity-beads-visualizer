@@ -190,3 +190,16 @@ test('filterDagIssues applies shared search, status, and priority filters on top
     ['bv-b']
   );
 });
+
+test('buildDagLayout supports top-down hierarchical and radial cluster layouts', () => {
+  const hierarchical = buildDagLayout(DAG_ISSUES, 'hierarchical');
+  assert.equal(hierarchical.nodes.length, 3);
+  const hById = new Map(hierarchical.nodes.map((n) => [n.id, n]));
+  assert.ok((hById.get('bv-a')?.y ?? 9999) < (hById.get('bv-b')?.y ?? 0));
+  assert.ok((hById.get('bv-b')?.y ?? 9999) < (hById.get('bv-c')?.y ?? 0));
+
+  const radial = buildDagLayout(DAG_ISSUES, 'radial');
+  assert.equal(radial.nodes.length, 3);
+  const rById = new Map(radial.nodes.map((n) => [n.id, n]));
+  assert.notEqual(rById.get('bv-a')?.x, rById.get('bv-b')?.x);
+});

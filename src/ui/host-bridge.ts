@@ -14,7 +14,7 @@
 //   - "How does host-bridge.ts switch between standalone HTTP and MCP App host calls?"
 //   - "src/ui/host-bridge.ts createHostBridge"
 // extras:
-//   code_hash: 4a9c8b7178c8c141
+//   code_hash: 5b8f589a093170c3
 // @scry.entry.end
 
 import {
@@ -30,6 +30,7 @@ import {
 } from '../core/graph.js';
 import type {
   AutonomousControlAction,
+  CreateGateParams,
   ManagedAgentRuntime,
   SidecarStateSnapshot,
 } from '../../sidecars/beads-gatekeeper/types.js';
@@ -52,6 +53,7 @@ export interface HostBridge {
   fetchIssueComments(id: string, workspace?: string): Promise<BeadComment[]>;
   fetchSidecarStatus(): Promise<SidecarStateSnapshot>;
   resolveGate(gateId: string, reason: string, workspace?: string): Promise<string>;
+  createGate(params: CreateGateParams & { workspace?: string }): Promise<string>;
   gateWatch(
     action: 'check_now' | 'start' | 'stop',
     workspace?: string,
@@ -242,6 +244,25 @@ function createEmbeddedMcpBridge(): HostBridge {
       });
       parseToolPayload<{ ok?: boolean }>(result);
       return `Queued gate resolution for ${gateId}.`;
+    },
+
+    async createGate(params: CreateGateParams & { workspace?: string }): Promise<string> {
+      const app = await getApp();
+      const args: Record<string, unknown> = {
+        gateType: params.gateType,
+        blocksId: params.blocksId,
+      };
+      if (params.title) args.title = params.title;
+      if (params.reason) args.reason = params.reason;
+      if (params.awaitId) args.awaitId = params.awaitId;
+      if (params.timeout) args.timeout = params.timeout;
+      if (params.workspace) args.workspace = params.workspace;
+      const result = await app.callServerTool({
+        name: 'beads_create_gate',
+        arguments: args,
+      });
+      parseToolPayload<{ ok?: boolean }>(result);
+      return `Created ${params.gateType} gate blocking ${params.blocksId}.`;
     },
 
     async gateWatch(
@@ -445,6 +466,18 @@ export function createHostBridge(): HostBridge {
         throw new Error(await readHttpError(res));
       }
       return `Queued gate resolution for ${gateId}.`;
+    },
+
+    async createGate(params: CreateGateParams & { workspace?: string }): Promise<string> {
+      const res = await fetch('/api/sidecar/create-gate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      });
+      if (!res.ok) {
+        throw new Error(await readHttpError(res));
+      }
+      return `Created ${params.gateType} gate blocking ${params.blocksId}.`;
     },
 
     async gateWatch(

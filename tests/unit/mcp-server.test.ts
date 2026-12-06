@@ -221,6 +221,7 @@ test('createBeadsMcpServer keeps beads_open_visualizer as the only model-visible
     for (const appToolName of [
       'beads_gate_monitor_status',
       'beads_resolve_gate',
+      'beads_create_gate',
       'beads_gate_watch',
       'beads_spawn_agent',
       'beads_drive_epic',
@@ -308,6 +309,26 @@ test('createBeadsMcpServer keeps beads_open_visualizer as the only model-visible
       arguments: { action: 'check_now' },
     });
     assert.equal(watchNow.isError, undefined);
+
+    const createGateOk = await client.callTool({
+      name: 'beads_create_gate',
+      arguments: {
+        gateType: 'human',
+        blocksId: 'bv-task-inspector',
+        title: 'Gate: Design Sign-Off',
+        reason: 'Need human approval.',
+      },
+    });
+    assert.equal(createGateOk.isError, undefined);
+
+    const createGateInvalid = await client.callTool({
+      name: 'beads_create_gate',
+      arguments: {
+        gateType: 'human',
+        blocksId: '--bad-id',
+      },
+    });
+    assert.equal(createGateInvalid.isError, true);
   } finally {
     await Promise.all([client.close(), server.close()]);
   }
