@@ -133,8 +133,10 @@ test('createBeadsMcpServer catches bd failures and returns clean isError message
   mkdirSync(join(emptyWs, '.beads'), { recursive: true });
   const prevWorkspaces = process.env.BEADS_WORKSPACES;
   const prevFixture = process.env.BEADS_FIXTURE_PATH;
+  const prevBeadsDir = process.env.BEADS_DIR;
   delete process.env.BEADS_FIXTURE_PATH;
   process.env.BEADS_WORKSPACES = emptyWs;
+  process.env.BEADS_DIR = join(emptyWs, '.beads');
 
   const server = createBeadsMcpServer({ cwd: emptyWs });
   const client = new Client({ name: 'test-error-client', version: '1.0.0' });
@@ -166,6 +168,8 @@ test('createBeadsMcpServer catches bd failures and returns clean isError message
     if (prevWorkspaces === undefined) delete process.env.BEADS_WORKSPACES;
     else process.env.BEADS_WORKSPACES = prevWorkspaces;
     if (prevFixture !== undefined) process.env.BEADS_FIXTURE_PATH = prevFixture;
+    if (prevBeadsDir === undefined) delete process.env.BEADS_DIR;
+    else process.env.BEADS_DIR = prevBeadsDir;
     rmSync(emptyWs, { recursive: true, force: true });
   }
 });
@@ -219,6 +223,7 @@ test('createBeadsMcpServer keeps beads_open_visualizer as the only model-visible
       'beads_resolve_gate',
       'beads_spawn_agent',
       'beads_drive_epic',
+      'beads_autonomous_control',
     ]) {
       const tool = byName.get(appToolName);
       assert.ok(tool, `Missing tool ${appToolName}`);
@@ -255,6 +260,12 @@ test('createBeadsMcpServer keeps beads_open_visualizer as the only model-visible
     });
     assert.equal(spawnAgy.isError, undefined);
 
+    const spawnOpenCode = await client.callTool({
+      name: 'beads_spawn_agent',
+      arguments: { beadId: 'bv-task-ready-polish', runtime: 'opencode', prompt: 'Run polish task with opencode.' },
+    });
+    assert.equal(spawnOpenCode.isError, undefined);
+
     const spawnInvalid = await client.callTool({
       name: 'beads_spawn_agent',
       arguments: { beadId: 'list', runtime: 'agy', prompt: 'Invalid id.' },
@@ -272,25 +283,52 @@ test('createBeadsMcpServer keeps beads_open_visualizer as the only model-visible
       arguments: { epicId: '--bad-epic', runtime: 'desktop' },
     });
     assert.equal(driveEpicInvalid.isError, true);
+
+    const pauseOk = await client.callTool({
+      name: 'beads_autonomous_control',
+      arguments: { action: 'pause', targetId: 'bv-meta-demo', reason: 'Pause in synthetic test.' },
+    });
+    assert.equal(pauseOk.isError, undefined);
+
+    const takeoverOk = await client.callTool({
+      name: 'beads_autonomous_control',
+      arguments: { action: 'takeover', targetId: 'bv-task-inspector', reason: 'Take over in synthetic test.' },
+    });
+    assert.equal(takeoverOk.isError, undefined);
+
+    const controlInvalid = await client.callTool({
+      name: 'beads_autonomous_control',
+      arguments: { action: 'dispute', targetId: '--bad-id', reason: 'Invalid id' },
+    });
+    assert.equal(controlInvalid.isError, true);
   } finally {
     await Promise.all([client.close(), server.close()]);
   }
 });
 
-test('built plugin includes bundled sidecar daemon and scoped sidecar.json without wildcards', () => {
+test('built plugin includes bundled sidecar daemon, bd-ctl CLI, and scoped sidecar.json without wildcards', () => {
   const sidecarMain = resolve(process.cwd(), 'dist', 'plugin', 'sidecars', 'beads-gatekeeper', 'main.mjs');
   const sidecarManifest = resolve(process.cwd(), 'dist', 'plugin', 'sidecars', 'beads-gatekeeper', 'sidecar.json');
+  const bdCtlBin = resolve(process.cwd(), 'dist', 'plugin', 'bin', 'bd-ctl.mjs');
   assert.equal(existsSync(sidecarMain), true, 'Missing bundled sidecar main.mjs');
   assert.equal(existsSync(sidecarManifest), true, 'Missing sidecar.json');
+  assert.equal(existsSync(bdCtlBin), true, 'Missing bundled bd-ctl.mjs');
 
   const manifest = JSON.parse(readFileSync(sidecarManifest, 'utf8')) as {
     restart_policy?: string;
     has_web_ui?: boolean;
     agent_permissions?: string[];
   };
-  assert.equal(manifest.restart_policy, 'always');
+  assert.equal(manifest.restart_policy, 'on-failure');
   assert.equal(manifest.has_web_ui, false);
   assert.ok(Array.isArray(manifest.agent_permissions) && manifest.agent_permissions.length > 0);
+  for (const requiredPerm of ['command(opencode)', 'command(git)', 'command(gh)', 'command(scry)']) {
+    assert.equal(
+      manifest.agent_permissions.includes(requiredPerm),
+      true,
+      `Missing required permission: ${requiredPerm}`
+    );
+  }
   for (const perm of manifest.agent_permissions) {
     assert.equal(perm.includes('*'), false, `Unexpected wildcard permission: ${perm}`);
   }

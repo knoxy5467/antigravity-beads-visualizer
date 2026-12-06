@@ -1,13 +1,17 @@
 {
   "name": "antigravity-beads-visualizer",
-  "version": "0.1.0",
+  "version": "0.1.0-alpha.1",
   "private": true,
   "type": "module",
+  "bin": {
+    "bd-ctl": "./dist/sidecars/beads-gatekeeper/bd-ctl.js"
+  },
   "description": "Antigravity plugin and standalone visualizer for Beads epics, workflows, and dependencies.",
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build": "tsc",
     "build:plugin": "npm run build && node dist/src/scripts/build-plugin.js",
+    "install:plugin": "npm run build:plugin && node dist/src/scripts/install-plugin.js",
     "start:standalone": "npm run build && node dist/src/standalone/server.js",
     "test:unit": "npm run build && node --test dist/tests/unit/*.test.js",
     "test:e2e": "npm run build:plugin && npx playwright test"

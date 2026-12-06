@@ -13,6 +13,8 @@
 // seeded_questions:
 //   - "How does HybridAgentManager enforce maxConcurrentWorkers across desktop and agy workers?"
 //   - "sidecars/beads-gatekeeper/agent-manager.ts HybridAgentManager"
+// extras:
+//   code_hash: a8e3e4cd692f4d5d
 // @scry.entry.end
 
 import { spawn, type ChildProcess } from "node:child_process";
@@ -20,6 +22,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { OpenCodeCliAgentAdapter } from "./opencode-adapter.js";
 import type {
   ManagedAgentRecord,
   ManagedAgentRuntime,
@@ -102,8 +105,10 @@ export interface DesktopAgentAdapterOptions {
 
 export interface AgentSpawnInput {
   workspacePath: string;
+  worktreePath?: string;
   beadId: string;
   prompt: string;
+  agentProfile?: string;
 }
 
 export interface AgyCliAgentAdapterOptions {
@@ -121,6 +126,7 @@ export interface AgyWorkerHandle {
 export interface HybridAgentManagerOptions {
   desktopAdapter: DesktopAgentAdapter;
   agyAdapter: AgyCliAgentAdapter;
+  opencodeAdapter?: OpenCodeCliAgentAdapter;
   appDataDir?: string;
   stallThresholdMs?: number;
   nowFn?: () => number;
@@ -385,6 +391,7 @@ export class AgyCliAgentAdapter {
 export class HybridAgentManager {
   private readonly desktopAdapter: DesktopAgentAdapter;
   private readonly agyAdapter: AgyCliAgentAdapter;
+  private readonly opencodeAdapter: OpenCodeCliAgentAdapter;
   private readonly appDataDir?: string;
   private readonly stallThresholdMs: number;
   private readonly nowFn: () => number;
@@ -395,6 +402,7 @@ export class HybridAgentManager {
   public constructor(options: HybridAgentManagerOptions) {
     this.desktopAdapter = options.desktopAdapter;
     this.agyAdapter = options.agyAdapter;
+    this.opencodeAdapter = options.opencodeAdapter ?? new OpenCodeCliAgentAdapter();
     this.appDataDir = options.appDataDir;
     this.stallThresholdMs = options.stallThresholdMs ?? DEFAULT_STALL_THRESHOLD_MS;
     this.nowFn = options.nowFn ?? Date.now;
@@ -418,7 +426,7 @@ export class HybridAgentManager {
       }
       const copy: ManagedAgentRecord = { ...record };
       if (
-        copy.runtime === "agy" &&
+        (copy.runtime === "agy" || copy.runtime === "opencode") &&
         (copy.status === "running" || copy.status === "stalled") &&
         (!copy.pid || !this.isPidAlive(copy.pid))
       ) {
@@ -466,10 +474,13 @@ export class HybridAgentManager {
       }
     }
 
-    const handle = this.agyAdapter.spawn(input);
+    const handle =
+      input.runtime === "opencode"
+        ? this.opencodeAdapter.spawn(input)
+        : this.agyAdapter.spawn(input);
     const record: ManagedAgentRecord = {
       id,
-      runtime: "agy",
+      runtime: input.runtime,
       beadId: input.beadId,
       workspacePath: input.workspacePath,
       status: "running",
@@ -501,6 +512,12 @@ export class HybridAgentManager {
     }
     if (record.runtime === "agy" && typeof record.pid === "number") {
       this.agyAdapter.cancel(record.pid);
+      const pending = this.pendingDone.get(agentId);
+      if (pending) {
+        await pending.catch(() => undefined);
+      }
+    } else if (record.runtime === "opencode" && typeof record.pid === "number") {
+      this.opencodeAdapter.cancel(record.pid);
       const pending = this.pendingDone.get(agentId);
       if (pending) {
         await pending.catch(() => undefined);
@@ -553,10 +570,14 @@ export class HybridAgentManager {
 
   public async stopAll(): Promise<void> {
     this.agyAdapter.stopAll();
+    this.opencodeAdapter.stopAll();
     await Promise.allSettled(Array.from(this.pendingDone.values()));
     const nowIso = new Date(this.nowFn()).toISOString();
     for (const record of this.agents.values()) {
-      if (record.runtime === "agy" && (record.status === "running" || record.status === "stalled")) {
+      if (
+        (record.runtime === "agy" || record.runtime === "opencode") &&
+        (record.status === "running" || record.status === "stalled")
+      ) {
         record.status = "stopped";
         record.updatedAt = nowIso;
       }

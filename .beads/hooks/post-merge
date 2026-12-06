@@ -57,3 +57,17 @@ if command -v bd >/dev/null 2>&1; then
   if [ "$_bd_exit" -ne 0 ]; then exit "$_bd_exit"; fi
 fi
 # --- END BEADS INTEGRATION v1.3.4 ---
+REPO_TOP=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+PY_EXE=""
+for cand in "$REPO_TOP/.venv/Scripts/python.exe" "$REPO_TOP/.venv/bin/python"; do
+  if [ -x "$cand" ]; then
+    PY_EXE="$cand"
+    break
+  fi
+done
+if [ -z "$PY_EXE" ]; then
+  if command -v python3 >/dev/null 2>&1; then PY_EXE="python3"; else PY_EXE="python"; fi
+fi
+if [ -f "$REPO_TOP/tools/sync_installed_plugin.py" ]; then
+  "$PY_EXE" -m tools.sync_installed_plugin --repo-root "$REPO_TOP" --on-main-only || echo >&2 "beads-visualizer: post-merge plugin sync failed"
+fi

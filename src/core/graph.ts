@@ -13,6 +13,8 @@
 // seeded_questions:
 //   - "How does buildEpicTree nest meta-epics, sub-epics, and tasks?"
 //   - "src/core/graph.ts buildEpicTree"
+// extras:
+//   code_hash: f80f2065616f523b
 // @scry.entry.end
 
 export interface BeadDependency {

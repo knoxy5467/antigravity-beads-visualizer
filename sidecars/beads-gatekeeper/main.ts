@@ -13,6 +13,8 @@
 // seeded_questions:
 //   - "How does main.ts restore monitored gates and initiate workflow conversations after a restart?"
 //   - "sidecars/beads-gatekeeper/main.ts runSidecarOnce"
+// extras:
+//   code_hash: d8088e53087619ab
 // @scry.entry.end
 
 import path from "node:path";
@@ -22,11 +24,19 @@ import {
   DesktopAgentAdapter,
   HybridAgentManager,
 } from "./agent-manager.js";
+import { BeadStateMachine } from "./bead-state-machine.js";
+import { EpicBudgetTracker } from "./concurrency-pool.js";
 import { DoltSupervisor } from "./dolt-supervisor.js";
 import { GatekeeperEngine } from "./gatekeeper.js";
+import { GateScriptRunner } from "./gate-script-runner.js";
+import { SidecarIpcServer } from "./ipc-server.js";
+import { MetaBarrierCoordinator } from "./meta-barrier.js";
+import { OpenCodeCliAgentAdapter } from "./opencode-adapter.js";
+import { GitHubPrPoller } from "./pr-poller.js";
 import { resolvePluginDataDir, SidecarStateStore } from "./state-store.js";
 import type { SidecarStateSnapshot } from "./types.js";
 import { WorkflowDriver } from "./workflow-driver.js";
+import { PathLockRegistry } from "./worktree-manager.js";
 import { loadOptInConfig } from "./workspace-registry.js";
 
 export interface SidecarCycleOptions {
@@ -36,6 +46,14 @@ export interface SidecarCycleOptions {
   gatekeeper?: GatekeeperEngine;
   agentManager?: HybridAgentManager;
   workflowDriver?: WorkflowDriver;
+  stateMachine?: BeadStateMachine;
+  budgetTracker?: EpicBudgetTracker;
+  pathLocks?: PathLockRegistry;
+  metaBarriers?: MetaBarrierCoordinator;
+  prPoller?: GitHubPrPoller;
+  gateScriptRunner?: GateScriptRunner;
+  ipcSocketPath?: string;
+  disableIpc?: boolean;
   hydrated?: boolean;
 }
 
@@ -57,10 +75,17 @@ export async function runSidecarOnce(
     new HybridAgentManager({
       desktopAdapter: new DesktopAgentAdapter(),
       agyAdapter: new AgyCliAgentAdapter(),
+      opencodeAdapter: new OpenCodeCliAgentAdapter(),
       appDataDir: options.appDataDir,
     });
 
   const doltSupervisor = options.doltSupervisor ?? new DoltSupervisor();
+  const stateMachine = options.stateMachine ?? new BeadStateMachine();
+  const budgetTracker = options.budgetTracker ?? new EpicBudgetTracker();
+  const pathLocks = options.pathLocks ?? new PathLockRegistry();
+  const metaBarriers = options.metaBarriers ?? new MetaBarrierCoordinator();
+  const prPoller = options.prPoller;
+  const gateScriptRunner = options.gateScriptRunner ?? new GateScriptRunner({ dataDir });
   const gatekeeper =
     options.gatekeeper ??
     new GatekeeperEngine({
@@ -92,6 +117,13 @@ export async function runSidecarOnce(
     });
     agentManager.hydrateAgents(previous.agents || []);
     workflowDriver.hydrate(previous.workflowRuns || []);
+    if (previous.autonomous) {
+      stateMachine.hydrate(previous.autonomous.beads || []);
+      budgetTracker.hydrate(previous.autonomous.epicBudgets || []);
+      pathLocks.hydrate(previous.autonomous.activeLocks || []);
+      metaBarriers.hydrate(previous.autonomous.metaBarriers || []);
+    }
+    await gateScriptRunner.hydrate();
   }
 
   const drainedHooks = await stateStore.drainHookEvents();
@@ -159,10 +191,38 @@ export async function runSidecarOnce(
       } catch {
         // Keep sidecar cycle active when epic kickoff hits concurrency or adapter limits.
       }
+      continue;
+    }
+
+    if (command.type === "autonomous_control") {
+      try {
+        if (command.action === "pause") {
+          budgetTracker.pauseEpic(command.targetId, command.reason);
+          stateMachine.pauseEpic(command.targetId);
+        } else if (command.action === "resume") {
+          budgetTracker.resumeEpic(command.targetId);
+          stateMachine.resumeEpic(command.targetId);
+        } else if (command.action === "takeover") {
+          stateMachine.takeoverBead(command.targetId);
+          pathLocks.release(command.targetId);
+        } else if (command.action === "dispute") {
+          stateMachine.disputeBead(
+            command.targetId,
+            command.reason?.trim() || "Disputed from visualizer UI.",
+          );
+          pathLocks.release(command.targetId);
+        }
+      } catch {
+        // Keep sidecar cycle active when an operator control targets an unknown record.
+      }
     }
   }
 
   const agents = await agentManager.refreshHealth();
+  if (prPoller && config.workspaces[0]) {
+    await prPoller.pollOnce(stateMachine, config.workspaces[0].workspacePath);
+  }
+  const gateScriptRuns = await gateScriptRunner.reconcile();
   const restartedAt =
     previous.daemonPid && previous.daemonPid !== process.pid
       ? nowIso
@@ -179,6 +239,13 @@ export async function runSidecarOnce(
     hookEvents,
     workflowRuns: workflowDriver.getWorkflowRuns(),
     notifiedKeys: gatekeeper.getNotifiedKeys(),
+    autonomous: {
+      beads: stateMachine.getBeads(),
+      epicBudgets: budgetTracker.getAllStates(),
+      activeLocks: pathLocks.getLocks(),
+      metaBarriers: metaBarriers.getBarriers(),
+      gateScriptRuns,
+    },
   };
   await stateStore.writeState(snapshot);
   return snapshot;
@@ -193,11 +260,18 @@ export async function startSidecarDaemon(options: SidecarCycleOptions = {}): Pro
   const previous = await stateStore.readState();
 
   const doltSupervisor = options.doltSupervisor ?? new DoltSupervisor();
+  const stateMachine = options.stateMachine ?? new BeadStateMachine();
+  const budgetTracker = options.budgetTracker ?? new EpicBudgetTracker();
+  const pathLocks = options.pathLocks ?? new PathLockRegistry();
+  const metaBarriers = options.metaBarriers ?? new MetaBarrierCoordinator();
+  const prPoller = options.prPoller ?? new GitHubPrPoller();
+  const gateScriptRunner = options.gateScriptRunner ?? new GateScriptRunner({ dataDir });
   const agentManager =
     options.agentManager ??
     new HybridAgentManager({
       desktopAdapter: new DesktopAgentAdapter(),
       agyAdapter: new AgyCliAgentAdapter(),
+      opencodeAdapter: new OpenCodeCliAgentAdapter(),
       appDataDir: options.appDataDir,
     });
   const gatekeeper =
@@ -230,6 +304,25 @@ export async function startSidecarDaemon(options: SidecarCycleOptions = {}): Pro
   });
   agentManager.hydrateAgents(previous.agents || []);
   workflowDriver.hydrate(previous.workflowRuns || []);
+  if (previous.autonomous) {
+    stateMachine.hydrate(previous.autonomous.beads || []);
+    budgetTracker.hydrate(previous.autonomous.epicBudgets || []);
+    pathLocks.hydrate(previous.autonomous.activeLocks || []);
+    metaBarriers.hydrate(previous.autonomous.metaBarriers || []);
+  }
+  await gateScriptRunner.hydrate();
+
+  const ipcServer = options.disableIpc
+    ? undefined
+    : new SidecarIpcServer({
+        socketPath: options.ipcSocketPath,
+        stateMachine,
+        budgetTracker,
+        pathLocks,
+      });
+  if (ipcServer) {
+    await ipcServer.start();
+  }
 
   const sharedOptions: SidecarCycleOptions = {
     ...options,
@@ -238,6 +331,12 @@ export async function startSidecarDaemon(options: SidecarCycleOptions = {}): Pro
     gatekeeper,
     agentManager,
     workflowDriver,
+    stateMachine,
+    budgetTracker,
+    pathLocks,
+    metaBarriers,
+    prPoller,
+    gateScriptRunner,
     hydrated: true,
   };
 
@@ -254,6 +353,9 @@ export async function startSidecarDaemon(options: SidecarCycleOptions = {}): Pro
     }
     await agentManager.stopAll();
     await doltSupervisor.stopAll();
+    if (ipcServer) {
+      await ipcServer.stop();
+    }
     process.exit(exitCode);
   };
 

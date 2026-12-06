@@ -101,12 +101,15 @@ def _parse_issues(raw: str) -> list[dict[str, Any]]:
     return []
 
 
-def get_in_progress_beads(cwd: Path = REPO_ROOT) -> tuple[bool, list[dict[str, Any]], str]:
+def get_in_progress_beads(
+    cwd: Path = REPO_ROOT,
+    use_cache: bool = True,
+) -> tuple[bool, list[dict[str, Any]], str]:
     """Return reachability, active in-progress beads, and error text."""
     import time
 
     cache_file = cwd / ".beads" / ".hook_active_cache.json"
-    if cache_file.is_file():
+    if use_cache and cache_file.is_file():
         try:
             cached = json.loads(cache_file.read_text(encoding="utf-8"))
             if time.time() - float(cached.get("ts", 0)) < 1800 and cached.get("active"):
@@ -117,9 +120,12 @@ def get_in_progress_beads(cwd: Path = REPO_ROOT) -> tuple[bool, list[dict[str, A
     if code != 0:
         return False, [], f"{stdout}\n{stderr}".strip()
     active = _parse_issues(stdout)
-    if active and (cwd / ".beads").is_dir():
+    if (cwd / ".beads").is_dir():
         try:
-            cache_file.write_text(json.dumps({"ts": time.time(), "active": active}), encoding="utf-8")
+            if active:
+                cache_file.write_text(json.dumps({"ts": time.time(), "active": active}), encoding="utf-8")
+            else:
+                cache_file.unlink(missing_ok=True)
         except OSError:
             pass
     return True, active, ""

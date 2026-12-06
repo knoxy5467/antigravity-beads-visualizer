@@ -13,6 +13,8 @@
 // seeded_questions:
 //   - "How does GatekeeperEngine run bd gate commands and deduplicate waiter notifications?"
 //   - "sidecars/beads-gatekeeper/gatekeeper.ts GatekeeperEngine"
+// extras:
+//   code_hash: fb5e7a13f746fefb
 // @scry.entry.end
 
 import { execFile } from 'node:child_process';

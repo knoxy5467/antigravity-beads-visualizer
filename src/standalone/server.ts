@@ -13,6 +13,8 @@
 // seeded_questions:
 //   - "How does standalone server load synthetic fixtures vs live bd data?"
 //   - "src/standalone/server.ts loadBeadsSnapshot"
+// extras:
+//   code_hash: a55718a2e289e735
 // @scry.entry.end
 
 import { execFile } from 'node:child_process';
@@ -541,7 +543,7 @@ export function createStandaloneServer(): http.Server {
         const body = await readJsonBody(req);
         const beadId = typeof body.beadId === 'string' ? body.beadId.trim() : '';
         const runtime =
-          body.runtime === 'desktop' || body.runtime === 'agy'
+          body.runtime === 'desktop' || body.runtime === 'agy' || body.runtime === 'opencode'
             ? (body.runtime as ManagedAgentRuntime)
             : null;
         const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
@@ -582,7 +584,7 @@ export function createStandaloneServer(): http.Server {
         const body = await readJsonBody(req);
         const epicId = typeof body.epicId === 'string' ? body.epicId.trim() : '';
         const runtime =
-          body.runtime === 'desktop' || body.runtime === 'agy'
+          body.runtime === 'desktop' || body.runtime === 'agy' || body.runtime === 'opencode'
             ? (body.runtime as ManagedAgentRuntime)
             : null;
         const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
@@ -611,6 +613,50 @@ export function createStandaloneServer(): http.Server {
         }
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ ok: true, queued: true, epicId, runtime, workspace: workspace ?? null }));
+      } catch (err) {
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: formatBdCommandError(err) }));
+      }
+      return;
+    }
+
+    if (urlPath === '/api/sidecar/autonomous-control' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const action =
+          body.action === 'pause' ||
+          body.action === 'resume' ||
+          body.action === 'takeover' ||
+          body.action === 'dispute'
+            ? body.action
+            : null;
+        const targetId = typeof body.targetId === 'string' ? body.targetId.trim() : '';
+        const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+        if (!action || !isValidBeadId(targetId)) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Valid action and targetId are required.' }));
+          return;
+        }
+        const workspace = await validateWorkspaceParam(
+          typeof body.workspace === 'string' ? body.workspace : null
+        );
+        if (workspace === null) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Workspace is not in allowed Beads workspaces' }));
+          return;
+        }
+        if (!process.env.BEADS_FIXTURE_PATH) {
+          await new SidecarStateStore(resolvePluginDataDir()).appendCommand({
+            type: 'autonomous_control',
+            workspacePath: workspace ?? process.cwd(),
+            action,
+            targetId,
+            reason: reason || undefined,
+            requestedAt: new Date().toISOString(),
+          });
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, queued: true, action, targetId, workspace: workspace ?? null }));
       } catch (err) {
         res.writeHead(500, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: formatBdCommandError(err) }));

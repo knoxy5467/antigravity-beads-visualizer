@@ -13,6 +13,8 @@
 # seeded_questions:
 #   - "How does pr-gate enforce TDD and UI PR media evidence?"
 #   - "tools.sdlc_gate green-bar pr-gate"
+# extras:
+#   code_hash: 5577a207517b3637
 # @scry.entry.end
 """Run deterministic SDLC gates for Beads, Scry, TDD, UI PR media, and Git hooks."""
 
@@ -310,7 +312,8 @@ def validate_scry_paths(
         if not target.is_file():
             continue
         content = target.read_text(encoding="utf-8")
-        failures.extend(validate_scry_entry_content(content, rel_path, require_entry=rel_path in added_set))
+        require_entry = rel_path in added_set or not rel_path.startswith("docs/")
+        failures.extend(validate_scry_entry_content(content, rel_path, require_entry=require_entry))
     return failures
 
 
@@ -420,6 +423,15 @@ def evaluate_tdd_gate(changed_paths: list[str], pr_body: str = "") -> dict[str, 
             "ok": False,
             "detail": f"Production code changed without tests: {', '.join(prod_changed[:5])}",
         }
+    ui_changed = [p for p in prod_changed if p.startswith("src/ui/")]
+    if ui_changed:
+        e2e_changed = [p for p in test_changed if p.startswith("tests/e2e/") and p.endswith(".spec.ts")]
+        if not e2e_changed:
+            return {
+                "name": "tdd_gate",
+                "ok": False,
+                "detail": f"UI code changed without Playwright E2E spec under tests/e2e/: {', '.join(ui_changed[:5])}",
+            }
     return {"name": "tdd_gate", "ok": True, "detail": f"{len(test_changed)} test files updated"}
 
 
@@ -671,7 +683,7 @@ def run_pr_gate(
     return {"ok": all(bool(c["ok"]) for c in checks), "checks": checks}
 
 
-def run_green_bar(repo_root: Path = REPO_ROOT, skip_bd: bool = False) -> dict[str, Any]:
+def run_green_bar(repo_root: Path = REPO_ROOT, skip_bd: bool = False, with_e2e: bool = False) -> dict[str, Any]:
     """Run all local green-bar verification checks."""
     py_exe = _venv_tool(repo_root, "python")
     ruff_exe = _venv_tool(repo_root, "ruff")
@@ -695,6 +707,9 @@ def run_green_bar(repo_root: Path = REPO_ROOT, skip_bd: bool = False) -> dict[st
         npm_exe = shutil.which("npm") or "npm"
         ok_unit, unit_out = _run_step([npm_exe, "run", "test:unit"], cwd=repo_root)
         checks.append({"name": "npm_unit", "ok": ok_unit, "detail": "passed" if ok_unit else unit_out})
+        if with_e2e:
+            ok_e2e, e2e_out = _run_step([npm_exe, "run", "test:e2e"], cwd=repo_root)
+            checks.append({"name": "playwright_e2e", "ok": ok_e2e, "detail": "passed" if ok_e2e else e2e_out})
 
     if not skip_bd:
         bd_exe = find_bd_executable()
@@ -796,6 +811,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p_gb = sub.add_parser("green-bar")
     p_gb.add_argument("--skip-bd-validate", action="store_true")
+    p_gb.add_argument("--with-e2e", action="store_true")
 
     p_fc = sub.add_parser("formula-check")
     p_fc.add_argument("--require-bd", action="store_true")
@@ -828,7 +844,7 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     if args.command == "green-bar":
-        res = run_green_bar(skip_bd=args.skip_bd_validate)
+        res = run_green_bar(skip_bd=args.skip_bd_validate, with_e2e=args.with_e2e)
     elif args.command == "formula-check":
         res = run_formula_check(require_bd=args.require_bd)
     elif args.command == "pr-gate":

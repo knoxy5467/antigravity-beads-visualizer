@@ -13,6 +13,8 @@
 // seeded_questions:
 //   - "How does WorkflowDriver initiate conversations for ready work and deduplicate dispatches?"
 //   - "sidecars/beads-gatekeeper/workflow-driver.ts WorkflowDriver"
+// extras:
+//   code_hash: f443100ad1b157ed
 // @scry.entry.end
 
 import { execFile } from 'node:child_process';

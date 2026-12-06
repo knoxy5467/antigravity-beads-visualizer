@@ -13,6 +13,8 @@
 // seeded_questions:
 //   - "How does DoltSupervisor prevent killing foreign Dolt servers on port conflicts?"
 //   - "sidecars/beads-gatekeeper/dolt-supervisor.ts DoltSupervisor"
+// extras:
+//   code_hash: 464a7debbab6e246
 // @scry.entry.end
 
 import { spawn } from 'node:child_process';

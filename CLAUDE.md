@@ -60,18 +60,25 @@ This protocol applies when ending a Beads implementation workflow. It is subordi
 
 ## Build & Test
 
-_Add your build and test commands here_
-
 ```bash
-# Example:
-# npm install
-# npm test
+npm run typecheck
+npm run build:plugin
+npm run test:unit
+npm run test:e2e
+python -m tools.sdlc_gate green-bar --with-e2e
+python -m tools.pii_guard tests/ docs/ README.md CONTRIBUTING.md test-results/
 ```
 
 ## Architecture Overview
 
-_Add a brief overview of your project architecture_
+- `src/core/`: Pure TypeScript graph, DAG, lane, and six-key note models.
+- `src/mcp/` and `src/standalone/`: Read-only MCP App stdio server and standalone HTTP server.
+- `src/ui/`: Vertical sidebar-first 4-tab UI (`Tree`, `DAG`, `Board`, `Gates`), Issue Inspector, and floating `SelectionQuotePopover`.
+- `sidecars/beads-gatekeeper/`: Antigravity-hosted `beads-sidecar` daemon (Dolt supervisor, deterministic gatekeeper, API concurrency pool, Git worktree and path-lock manager, per-bead state machine, OpenCode/Antigravity worker router, and `bd-ctl` IPC socket server).
 
 ## Conventions & Patterns
 
-_Add your project-specific conventions here_
+- Write all project code and tests (`src/`, `sidecars/`, `tests/unit/`, `tests/e2e/`) in strict TypeScript (`.ts`).
+- Write all UI changes under `src/ui/` using Playwright TDD in `tests/e2e/*.spec.ts` first under `BEADS_TEST_ENV=synthetic`.
+- Add minted `@scry.entry` markers (`scry_mint`) to new files under `src/`, `tools/`, `docs/`, and `sidecars/`.
+- Include `Beads-Issue: <id>` in every commit and pull request.

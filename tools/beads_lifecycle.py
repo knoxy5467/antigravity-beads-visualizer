@@ -13,6 +13,8 @@
 # seeded_questions:
 #   - "How do we mint a descriptive bv-<domain>-<slug> Beads ID?"
 #   - "tools.beads_lifecycle slug-id"
+# extras:
+#   code_hash: 783a52ff62a6e2cc
 # @scry.entry.end
 """Mint descriptive Beads IDs and extract CI or PR review blockers."""
 

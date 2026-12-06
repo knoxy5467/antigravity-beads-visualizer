@@ -13,6 +13,8 @@
 // seeded_questions:
 //   - "How does build-plugin.ts produce dist/mcp-app/app.html and dist/plugin?"
 //   - "src/scripts/build-plugin.ts buildPluginArtifacts"
+// extras:
+//   code_hash: e4afc2ba70739018
 // @scry.entry.end
 
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -126,23 +128,50 @@ export async function buildPluginArtifacts(repoRoot: string = REPO_ROOT): Promis
     },
   });
 
+  await build({
+    entryPoints: [join(repoRoot, 'sidecars', 'beads-gatekeeper', 'bd-ctl.ts')],
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    target: ['node20'],
+    outfile: join(pluginBinDir, 'bd-ctl.mjs'),
+    banner: {
+      js: '#!/usr/bin/env node\nimport { createRequire as __bvCreateRequire } from "node:module"; const require = __bvCreateRequire(import.meta.url);',
+    },
+  });
+
   const sidecarJson = {
     name: 'beads-gatekeeper',
     description: 'Monitor opt-in Beads Dolt servers, deterministic gates, and managed workers.',
     command: ['node', 'sidecars/beads-gatekeeper/main.mjs'],
-    restart_policy: 'always',
+    restart_policy: 'on-failure',
     has_web_ui: false,
     agent_permissions: [
       'command(bd)',
       'command(dolt)',
       'command(agy)',
+      'command(opencode)',
+      'command(git)',
+      'command(gh)',
+      'command(scry)',
       'mcp(beads-visualizer_beads)',
     ],
   };
 
+  let packageVersion = '0.1.0-alpha.1';
+  try {
+    const pkgRaw = await readFile(join(repoRoot, 'package.json'), 'utf-8');
+    const pkg = JSON.parse(pkgRaw) as { version?: string };
+    if (typeof pkg.version === 'string' && pkg.version.trim()) {
+      packageVersion = pkg.version.trim();
+    }
+  } catch {
+    // Keep default alpha version when package.json cannot be read.
+  }
+
   const pluginJson = {
     name: 'beads-visualizer',
-    version: '0.1.0',
+    version: packageVersion,
     description: 'Read-only Beads Visualizer for nested epics, dependency graphs, workflow lanes, and gates.',
   };
 

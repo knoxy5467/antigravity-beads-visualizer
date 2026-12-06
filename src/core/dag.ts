@@ -13,6 +13,8 @@
 // seeded_questions:
 //   - "How does buildDagLayout assign topological columns without hanging on cycles?"
 //   - "src/core/dag.ts buildDagLayout"
+// extras:
+//   code_hash: 559722f320be5a11
 // @scry.entry.end
 
 import {

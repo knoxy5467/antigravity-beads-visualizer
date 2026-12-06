@@ -13,6 +13,8 @@
 // seeded_questions:
 //   - "How does buildWorkflowLanes classify ready vs blocked issues?"
 //   - "src/core/lanes.ts buildWorkflowLanes"
+// extras:
+//   code_hash: b25ac8dda8a486b2
 // @scry.entry.end
 
 import { collectSubtreeIssueIds, type BeadBlockedEntry, type BeadIssue } from './graph.js';

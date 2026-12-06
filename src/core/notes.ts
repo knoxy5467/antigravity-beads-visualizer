@@ -13,6 +13,8 @@
 // seeded_questions:
 //   - "How does parseSixKeyNotes extract COMPLETED, IN PROGRESS, NEXT, BLOCKERS, KEY DECISION, and REFERENCE?"
 //   - "src/core/notes.ts parseSixKeyNotes"
+// extras:
+//   code_hash: bb376c18c3845183
 // @scry.entry.end
 
 export interface SixKeyNotes {
